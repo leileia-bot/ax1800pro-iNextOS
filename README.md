@@ -47,3 +47,4 @@
 - 分区布局（p16 内核槽 / p27 下载分区 / p28 rootfs）、默认管理地址 `http://192.168.1.1`、SSH 账号与 edge 版一致。
 - 内核 FIT 必须小于 64MiB（p16 槽实际容量），工作流会强制检查。
 - 这是主线内核实机测试版；若串口日志显示缺驱动或网络/WiFi 异常，请保留串口日志继续迭代。
+- 启动日志中的 NFS / strongSwan / serial-getty@ttyFIQ0 / polkit / udev / minidlna 等用户态噪声可运行 `scripts/fix-mainline-noise.sh` 清理；BBR、IPv6 多路由表、netkit、IPSec、cgroup io、NFS server 等内核项已补入 `kernel.config`，随下一次内核构建生效。
