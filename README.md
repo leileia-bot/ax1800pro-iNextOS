@@ -14,7 +14,7 @@
 | 板级适配来源 | OpenWrt target 自带 | 仓库内固化：OpenWrt qualcommax 板级补丁 134 个 + generic pending 830 系列 5 个 + `files/kernel` 驱动文件 + `files/dts/ipq6000-re-ss-01.dts` |
 | iNextOS 用户态 | Debian 13 trixie 原始 rootfs | **相同**，原样保留完整 rootfs（含 DaeStudio、hostapd 包装、网络/存储脚本 overlay） |
 | OpenWrt 依赖 | 需要下载并编译 OpenWrt | **不需要 OpenWrt 构建系统**；OpenWrt 仅作为驱动补丁来源（静态固化） |
-| 主要驱动形态 | OpenWrt kmod 包 | 主线内核内建（EDMA/PPE/PCS/ath11k/QRTR/WCSS secure PIL/Netfilter/USB 等），仅 1 个 pwrseq 模块 |
+| 主要驱动形态 | OpenWrt kmod 包 | 主线内核内建（EDMA/PPE/PCS/QRTR/Netfilter/USB 等）；ath11k / ath11k_ahb / qcom_q6v5_wcss_sec 为模块，rootfs 挂载后加载固件 |
 | 输出产物 | FIT 内核 + ext4 rootfs | **相同**：`inextos-kernel.itb` + `inextos-rootfs-ax1800pro.ext4.xz` + 安装脚本 |
 
 ## 内核做了什么
@@ -26,7 +26,7 @@
    - 跳过 `0911`（cmdline replacement，不需要）、`0955/0956`（qca-etype/qca8k，亚瑟不需要）。
 3. 覆盖 `files/kernel/`（OpenWrt qualcommax target files：QCA EDMA、PPE、PCS uniphy、IPQ6018 DTSI 等）。
 4. 放入 `files/dts/ipq6000-re-ss-01.dts`（物理端口标签已修正：port@2=`lan3`、port@4=`lan1`，即物理 LAN1=`lan1`、LAN2=`lan2`、LAN3=`lan3`、WAN=`wan`）。
-5. 以 `kernel.base.config` 为精简基线（由 OpenWrt generic+qualcommax 配置裁剪并审计），再合并 `kernel.config`：systemd/Debian 用户态（cgroups、namespaces、seccomp、devtmpfs、ext4）、BTF/eBPF（dae/DaeStudio）、USB/存储、板载外设、ath11k/QRTR、Netfilter/NAT/iptables 等全部置为内建，避免 arm64 defconfig 带入大量无关驱动导致 FIT 超过 12MiB。
+5. 以 `kernel.base.config` 为精简基线（由 OpenWrt generic+qualcommax 配置裁剪并审计），再合并 `kernel.config`：systemd/Debian 用户态（cgroups、namespaces、seccomp、devtmpfs、ext4）、BTF/eBPF（dae/DaeStudio）、USB/存储、板载外设、QRTR、Netfilter/NAT/iptables 等置为内建；**ath11k / ath11k_ahb / qcom_q6v5_wcss_sec 强制为模块（=m）**，避免内建驱动在 rootfs 挂载前请求 `/lib/firmware/IPQ6018/q6_fw.mdt` 返回 `-2/-110` 并拖慢启动约 4 分钟。
 6. 编译 `Image`、`ipq6000-re-ss-01.dtb` 与模块；用仓库内 IPQ6018 `hw1.0` 固件与 `board-2.bin`（来自 `board-jdcloud_re-ss-01.ipq6018`）打包 FIT。
 
 ## 仓库结构
@@ -44,4 +44,5 @@
 
 - 安装流程、分区布局（p16 内核槽 / p27 下载分区 / p28 rootfs）、默认管理地址 `http://192.168.1.1`、SSH `root/root` 均与 edge 版一致。
 - 内核 FIT 必须小于 12MiB（p16 槽限制），工作流会强制检查。
+- 已有同版本 rootfs 的设备只需单刷 p16 内核并更新模块：下载 `inextos-kernel.itb` 与 `inextos-modules-6.18.70.tar.gz`，校验后在路由器上执行 `dd if=inextos-kernel.itb of=/dev/mmcblk0p16 bs=4M conv=fsync`、`tar -xzf inextos-modules-6.18.70.tar.gz -C /`、`depmod -a 6.18.70` 后重启。
 - 这是主线内核实机首次启动测试版；若串口日志显示缺驱动或网络/WiFi 异常，请保留串口日志继续迭代。

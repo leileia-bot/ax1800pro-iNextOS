@@ -531,7 +531,7 @@ jobs:
           xz -T0 -3 --check=crc32 -c rootfs-final.ext4 > release/inextos-rootfs-ax1800pro.ext4.xz
           cp inextos-kernel.itb release/
           # 单独打一个内核模块包，便于已刷旧 rootfs 的设备只更新 WiFi/ remoteproc 模块而不重刷 800MB+ rootfs
-          tar -C rootdir/lib/modules -czf "release/inextos-modules-${KERNEL_VERSION}.tar.gz" "${KERNEL_VERSION}"
+          tar -C rootdir -czf "release/inextos-modules-${KERNEL_VERSION}.tar.gz" "lib/modules/${KERNEL_VERSION}"
           cp scripts/install-to-emmc.sh release/
           cp repartition/LAYOUT.txt release/gpt-layout.txt
           cp kernel-version.txt release/mainline-kernel-version.txt
