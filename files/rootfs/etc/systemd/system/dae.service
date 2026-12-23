@@ -1,0 +1,19 @@
+[Unit]
+Description=dae Transparent Proxy Kernel
+After=network-online.target daed-next.service
+Wants=network-online.target
+ConditionPathExists=/etc/dae/config.dae
+
+[Service]
+Type=notify
+ExecStartPre=/bin/sh -c 'test -e /sys/kernel/btf/vmlinux'
+ExecStart=/usr/bin/dae run --disable-timestamp -c /etc/dae/config.dae
+ExecReload=/usr/bin/dae reload $MAINPID
+Restart=on-failure
+RestartSec=3s
+LimitNPROC=512
+LimitNOFILE=1048576
+LimitMEMLOCK=infinity
+
+[Install]
+WantedBy=multi-user.target

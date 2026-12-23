@@ -1,0 +1,47 @@
+# ax1800pro-iNextOS-mainline
+
+京东云亚瑟 AX1800 Pro（IPQ6000 / `jdcloud_re-ss-01`）的 **iNextOS 主线内核测试版** 构建仓库。
+
+目标是验证：**不依赖 OpenWrt 内核构建体系，直接用 kernel.org 主线 Linux 6.18 稳定版启动 iNextOS（Debian 13 trixie 用户态）**。
+
+> 这是首次启动验证版，实验性质；旧版 OpenWrt 内核构建仓库 `ax1800pro-iNextOS-edge` 保持不变。
+
+## 与 `ax1800pro-iNextOS-edge` 的区别
+
+| 项目 | edge 旧版 | 本仓库 mainline 测试版 |
+|---|---|---|
+| 内核源码/构建 | OpenWrt master `qualcommax` 内核构建系统 | kernel.org 主线 Linux `6.18.70`，标准 arm64 `defconfig` + `kernel.config` |
+| 板级适配来源 | OpenWrt target 自带 | 仓库内固化：OpenWrt qualcommax 板级补丁 134 个 + generic pending 830 系列 5 个 + `files/kernel` 驱动文件 + `files/dts/ipq6000-re-ss-01.dts` |
+| iNextOS 用户态 | Debian 13 trixie 原始 rootfs | **相同**，原样保留完整 rootfs（含 DaeStudio、hostapd 包装、网络/存储脚本 overlay） |
+| OpenWrt 依赖 | 需要下载并编译 OpenWrt | **不需要 OpenWrt 构建系统**；OpenWrt 仅作为驱动补丁来源（静态固化） |
+| 主要驱动形态 | OpenWrt kmod 包 | 主线内核内建（EDMA/PPE/PCS/ath11k/WCSS secure PIL 等），其余编为模块 |
+| 输出产物 | FIT 内核 + ext4 rootfs | **相同**：`inextos-kernel.itb` + `inextos-rootfs-ax1800pro.ext4.xz` + 安装脚本 |
+
+## 内核做了什么
+
+1. 下载主线 Linux `${KERNEL_VERSION}`（当前 `6.18.70`，kernel.org longterm）。
+2. 应用静态补丁清单（`scripts/prepare-mainline-kernel.sh`）：
+   - `patches/generic/830-01..05`：WCSS secure PIL remoteproc 驱动与 WLAN 分片固件支持；
+   - `patches/qualcommax/*.patch`：134 个 OpenWrt qualcommax 补丁（EDMA/PPE/QCA uniphy/WCSS secure/ath11k/clock/reset/regulator 等）；
+   - 跳过 `0911`（cmdline replacement，不需要）、`0955/0956`（qca-etype/qca8k，亚瑟不需要）。
+3. 覆盖 `files/kernel/`（OpenWrt qualcommax target files：QCA EDMA、PPE、PCS uniphy、IPQ6018 DTSI 等）。
+4. 放入 `files/dts/ipq6000-re-ss-01.dts`（物理端口标签已修正：port@2=`lan3`、port@4=`lan1`，即物理 LAN1=`lan1`、LAN2=`lan2`、LAN3=`lan3`、WAN=`wan`）。
+5. 合并 `kernel.config`：systemd/Debian 用户态（cgroups、namespaces、seccomp、devtmpfs、ext4）、BTF/eBPF（dae/DaeStudio）、USB/存储、板载外设、ath11k/QRTR 等全部置为内建。
+6. 编译 `Image`、`ipq6000-re-ss-01.dtb` 与模块；用仓库内 IPQ6018 `hw1.0` 固件与 `board-2.bin`（来自 `board-jdcloud_re-ss-01.ipq6018`）打包 FIT。
+
+## 仓库结构
+
+- `.github/workflows/build-mainline.yml`：GitHub Actions 构建与发布（push main / 手动触发；保留“发一版清一版”清理流程）。
+- `scripts/prepare-mainline-kernel.sh`：主线源码补丁、板级文件叠加、配置与强校验。
+- `scripts/resolve-inext-source.py`、`extract-rootfs.py`、`install-to-emmc.sh`、`cleanup-github.sh`：复用旧版 iNextOS rootfs 解析与安装/清理脚本。
+- `files/rootfs/`：iNextOS rootfs overlay（网络/无线/SSH/USB/LED/下载分区/DaeStudio 等）。
+- `files/kernel/`、`files/dts/`、`files/firmware/`：主线内核板级驱动、亚瑟 DTS、ath11k 固件与 board 数据。
+- `patches/qualcommax/`、`patches/generic/`：固化的驱动补丁集。
+- `kernel.config`：主线内核配置片段。
+- `repartition/LAYOUT.txt`：容量自适应 GPT 布局说明。
+
+## 安装与已知事项
+
+- 安装流程、分区布局（p16 内核槽 / p27 下载分区 / p28 rootfs）、默认管理地址 `http://192.168.1.1`、SSH `root/root` 均与 edge 版一致。
+- 内核 FIT 必须小于 12MiB（p16 槽限制），工作流会强制检查。
+- 这是主线内核实机首次启动测试版；若串口日志显示缺驱动或网络/WiFi 异常，请保留串口日志继续迭代。

@@ -1,0 +1,13 @@
+[Unit]
+Description=Ensure iNextOS SSH host keys and ownership
+Before=ssh.service sshd.service
+After=local-fs.target
+ConditionPathExists=!/etc/ssh/sshd_not_to_be_run
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/inextos-ax1800-ssh-keygen
+
+[Install]
+WantedBy=multi-user.target ssh.service

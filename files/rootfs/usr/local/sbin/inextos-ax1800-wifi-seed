@@ -1,0 +1,77 @@
+#!/usr/bin/python3
+"""首次启动时给 iNextOS 预置默认 WiFi 热点配置（仅当配置表为空时写入）。
+
+iNextOS 启动时会调用 RestoreWiFiOnStartup 恢复已启用的热点；新刷的固件
+数据库里没有 WiFi 配置，因此默认是关闭的。这里预置一条启用状态的 2.4GHz
+热点配置：SSID iNextOS-WiFi / 密码 12345678 / 并入 LAN1。
+用户之后在 Web 里保存或关闭 WiFi 配置后，表里已有记录，本脚本不会再覆盖。
+"""
+import os
+import sqlite3
+import time
+from datetime import datetime
+
+DB = "/opt/roceos/data/roceos.db"
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS wi_fi_ap_configs (
+  id integer PRIMARY KEY AUTOINCREMENT,
+  enabled numeric,
+  interface text,
+  ss_id text,
+  password text,
+  encryption text,
+  channel integer,
+  band text,
+  channel_width integer,
+  hw_mode text,
+  hidden numeric,
+  max_clients integer,
+  bridge_lan numeric,
+  lan_binding text,
+  lan_ip text,
+  country_code text,
+  created_at datetime,
+  updated_at datetime
+)
+"""
+
+
+def main():
+    os.makedirs("/opt/roceos/data", exist_ok=True)
+    now = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S.%f%z")
+    now = now[:-5] + now[-5:-2] + ":" + now[-2:]  # +0800 -> +08:00
+    for _ in range(30):
+        try:
+            conn = sqlite3.connect(DB, timeout=30)
+            cur = conn.cursor()
+            cur.execute(SCHEMA)
+            count = cur.execute("SELECT COUNT(*) FROM wi_fi_ap_configs").fetchone()[0]
+            if count == 0:
+                cur.execute(
+                    """INSERT INTO wi_fi_ap_configs
+                    (enabled, interface, ss_id, password, encryption, channel, band,
+                     channel_width, hw_mode, hidden, max_clients, bridge_lan,
+                     lan_binding, lan_ip, country_code, created_at, updated_at)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (
+                        1, "wlan0", "iNextOS-WiFi", "12345678", "wpa2-psk",
+                        6, "2.4GHz", 0, "g", 0, 0, 1,
+                        "LAN1", "192.168.10.1/24", "CN", now, now,
+                    ),
+                )
+                print("seeded default WiFi AP config (iNextOS-WiFi / 12345678)")
+            else:
+                print(f"WiFi AP config table already has {count} row(s), keep as is")
+            conn.commit()
+            conn.close()
+            os.chmod(DB, 0o600)
+            return
+        except sqlite3.OperationalError as exc:
+            print(f"sqlite busy/retry: {exc}")
+            time.sleep(1)
+    raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

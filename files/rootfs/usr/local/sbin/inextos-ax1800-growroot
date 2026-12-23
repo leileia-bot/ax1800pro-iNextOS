@@ -1,0 +1,32 @@
+#!/bin/bash
+# 首次从 1984MiB rootfs 镜像启动到 227.5G p28 分区后，在线扩展 ext4 到整分区。
+set -u
+LOG=/var/log/inextos-growroot.log
+mkdir -p /var/log
+exec >>"$LOG" 2>&1
+
+echo "[$(date '+%F %T')] ===== inextos-ax1800-growroot start ====="
+ROOT=$(findmnt -n -o SOURCE / 2>/dev/null | head -n1 || true)
+echo "root source: $ROOT"
+
+if [ "$ROOT" != "/dev/mmcblk0p28" ]; then
+  echo "root is not /dev/mmcblk0p28, skip"
+  exit 0
+fi
+
+if ! command -v resize2fs >/dev/null 2>&1; then
+  echo "resize2fs not found, skip"
+  exit 0
+fi
+
+BLK=$(blockdev --getbsz /dev/mmcblk0p28 2>/dev/null || echo 4096)
+DEV_BYTES=$(blockdev --getsize64 /dev/mmcblk0p28 2>/dev/null || echo 0)
+FS_BLOCKS=$(dumpe2fs -h /dev/mmcblk0p28 2>/dev/null | awk -F: '/^Block count:/{gsub(/[[:space:]]/,"",$2); print $2; exit}')
+
+if [ -n "${FS_BLOCKS:-}" ] && [ "$DEV_BYTES" -gt $((FS_BLOCKS * BLK)) ]; then
+  echo "growing filesystem: $((FS_BLOCKS * BLK)) -> $DEV_BYTES bytes"
+  resize2fs /dev/mmcblk0p28 || true
+else
+  echo "filesystem already fills partition"
+fi
+echo "[$(date '+%F %T')] ===== inextos-ax1800-growroot end ====="

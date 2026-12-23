@@ -1,0 +1,7 @@
+AX1800 Pro eMMC GPT（容量自适应，64G / 128G / 256G 均可）
+- p1..p26：保持不变（含 p15 ART、p16 内核槽、p18 ax1800pro-transition 过渡固件 2GiB）
+- p27 download/UserData：6273024..12564479，固定 3GiB（6,291,456 sectors），用于下载暂存与 IMWrt kmod 离线源
+- p28 rootfs：12566528..(实际总扇区 N - 34)，大小 = N - 12,566,561 sectors
+  - 256G 机型 N=483,328,000：p28=470,761,439 sectors（约 224.48GiB）
+  - 64G / 128G 机型：由过渡固件 /usr/sbin/fwgpt 按实际 N 生成，p1..p27 不变
+- 主 GPT 与盘尾备份 GPT 均由过渡固件安装器按实际容量动态生成并写入；Release 不再分发固定 GPT 二进制

@@ -1,0 +1,13 @@
+[Unit]
+Description=iNextOS AX1800 Pro ART WiFi calibration
+DefaultDependencies=no
+After=systemd-remount-fs.service
+Before=systemd-modules-load.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/inextos-ax1800-cal
+
+[Install]
+WantedBy=sysinit.target

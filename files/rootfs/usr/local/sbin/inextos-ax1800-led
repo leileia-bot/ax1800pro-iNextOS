@@ -1,0 +1,20 @@
+#!/bin/bash
+# 将 AX1800 Pro 状态灯设为绿灯常亮（红/蓝熄灭）
+set -u
+
+modprobe leds-gpio 2>/dev/null || true
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  [ -e /sys/class/leds/green:status ] && break
+  sleep 0.2
+done
+
+for d in /sys/class/leds/red:status /sys/class/leds/blue:status; do
+  [ -e "$d" ] || continue
+  echo none > "$d/trigger" 2>/dev/null || true
+  echo 0 > "$d/brightness" 2>/dev/null || true
+done
+
+if [ -e /sys/class/leds/green:status ]; then
+  echo none > /sys/class/leds/green:status/trigger 2>/dev/null || true
+  echo 1 > /sys/class/leds/green:status/brightness 2>/dev/null || true
+fi

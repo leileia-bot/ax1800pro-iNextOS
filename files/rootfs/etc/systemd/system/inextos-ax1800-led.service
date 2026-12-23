@@ -1,0 +1,11 @@
+[Unit]
+Description=Set AX1800 Pro status LED to green
+After=local-fs.target systemd-udevd.service systemd-modules-load.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/inextos-ax1800-led
+
+[Install]
+WantedBy=multi-user.target

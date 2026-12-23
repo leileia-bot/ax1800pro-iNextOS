@@ -1,0 +1,22 @@
+#!/bin/bash
+# 确保 SSH 配置目录属主为 root、host key 存在且权限正确。
+# 修复 iNextOS 打包/首次运行后 /etc/ssh 属主为 1001、host key 丢失导致 sshd 启动失败的问题。
+set -u
+
+mkdir -p /run/sshd
+chmod 755 /run/sshd
+
+if [ -d /etc/ssh ]; then
+  chown -R root:root /etc/ssh
+  chmod 755 /etc/ssh
+  [ -d /etc/ssh/sshd_config.d ] && chmod 755 /etc/ssh/sshd_config.d
+  chmod 644 /etc/ssh/sshd_config 2>/dev/null || true
+  chmod 644 /etc/ssh/sshd_config.d/*.conf 2>/dev/null || true
+fi
+
+if ! compgen -G '/etc/ssh/ssh_host_*_key' >/dev/null; then
+  /usr/bin/ssh-keygen -A
+fi
+
+chmod 600 /etc/ssh/ssh_host_*_key 2>/dev/null || true
+chmod 644 /etc/ssh/ssh_host_*_key.pub 2>/dev/null || true

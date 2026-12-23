@@ -1,0 +1,12 @@
+[Unit]
+Description=Seed iNextOS default WiFi AP config
+After=local-fs.target
+Before=roceos.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/inextos-ax1800-wifi-seed
+
+[Install]
+WantedBy=multi-user.target

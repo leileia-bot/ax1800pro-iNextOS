@@ -1,0 +1,13 @@
+[Unit]
+Description=Grow iNextOS rootfs on p28 to fill partition
+After=local-fs.target
+Before=inextos-ax1800-network.service roceos.service
+ConditionPathExists=/dev/mmcblk0p28
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/inextos-ax1800-growroot
+
+[Install]
+WantedBy=multi-user.target

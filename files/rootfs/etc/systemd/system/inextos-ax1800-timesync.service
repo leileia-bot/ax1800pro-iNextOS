@@ -1,0 +1,10 @@
+[Unit]
+Description=iNextOS AX1800 Pro HTTP time sync (no RTC/NTP)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/inextos-ax1800-timesync
+
+[Install]
+WantedBy=multi-user.target

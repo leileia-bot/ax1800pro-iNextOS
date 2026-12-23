@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Prepare a mainline Linux source tree for JDCloud AX1800 Pro (IPQ6000 / RE-SS-01).
+# - applies the minimal OpenWrt qualcommax + generic 830 patch set on top of vanilla Linux
+# - overlays OpenWrt qualcommax board support files and the fixed RE-SS-01 DTS
+# - merges the iNextOS mainline kernel config fragment and verifies critical options
+set -euo pipefail
+
+KERNEL_DIR=${1:?usage: prepare-mainline-kernel.sh <linux-source-dir>}
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+KC="$KERNEL_DIR/.config"
+
+cd "$KERNEL_DIR"
+
+echo "=== applying generic 830 (wcss secure PIL) patches ==="
+generic_count=0
+for p in "$REPO"/patches/generic/830-*.patch; do
+  echo "  $(basename "$p")"
+  patch -p1 --forward --batch --no-backup-if-mismatch < "$p"
+  generic_count=$((generic_count + 1))
+done
+[ "$generic_count" -eq 5 ] || { echo "ERROR: expected 5 generic 830 patches, got $generic_count"; exit 1; }
+
+echo "=== applying qualcommax patches ==="
+qc_count=0
+for p in "$REPO"/patches/qualcommax/*.patch; do
+  patch -p1 --forward --batch --no-backup-if-mismatch < "$p" >/dev/null
+  qc_count=$((qc_count + 1))
+done
+[ "$qc_count" -eq 134 ] || { echo "ERROR: expected 134 qualcommax patches, got $qc_count"; exit 1; }
+echo "applied generic=$generic_count qualcommax=$qc_count"
+
+echo "=== overlaying qualcommax board files and RE-SS-01 DTS ==="
+cp -a "$REPO/files/kernel/." .
+cp -f "$REPO/files/dts/ipq6000-re-ss-01.dts" arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dts
+python3 - <<'PY'
+from pathlib import Path
+mk = Path('arch/arm64/boot/dts/qcom/Makefile')
+s = mk.read_text()
+if 'ipq6000-re-ss-01.dtb' not in s:
+    old = 'dtb-$(CONFIG_ARCH_QCOM)\t+= ipq6018-cp01-c1.dtb'
+    assert old in s, 'unexpected qcom Makefile dtb line'
+    s = s.replace(old, old + ' ipq6000-re-ss-01.dtb', 1)
+    mk.write_text(s)
+PY
+grep -q 'ipq6000-re-ss-01.dtb' arch/arm64/boot/dts/qcom/Makefile
+grep -A4 'swport2: port@2 {' arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dts | grep -q 'label = "lan3";'
+grep -A4 'swport3: port@3 {' arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dts | grep -q 'label = "lan2";'
+grep -A4 'swport4: port@4 {' arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dts | grep -q 'label = "lan1";'
+grep -A4 'swport5: port@5 {' arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dts | grep -q 'label = "wan";'
+
+echo "=== configuring mainline kernel ==="
+make ARCH=arm64 defconfig >/dev/null
+scripts/kconfig/merge_config.sh -m -O . .config "$REPO/kernel.config" >/dev/null
+make ARCH=arm64 olddefconfig >/dev/null
+
+need_y=(
+  CONFIG_ARCH_QCOM CONFIG_IPQ_GCC_6018 CONFIG_PINCTRL_IPQ6018 CONFIG_IPQ_CMN_PLL
+  CONFIG_QCOM_SMD_RPM CONFIG_REGULATOR_QCOM_SMD_RPM CONFIG_QCOM_CPR4 CONFIG_QCOM_TSENS
+  CONFIG_QCOM_WDT CONFIG_QCOM_EDMA CONFIG_QCOM_80211AX_PPE CONFIG_PCS_QCA_UNIPHY
+  CONFIG_QCOM_NET_PHYLIB CONFIG_QCOM_Q6V5_WCSS_SEC CONFIG_QCOM_SCM CONFIG_QCOM_SMEM
+  CONFIG_QCOM_SMP2P CONFIG_QCOM_SMEM_STATE CONFIG_QCOM_MDT_LOADER CONFIG_QCOM_RPROC_COMMON
+  CONFIG_MMC_SDHCI_MSM CONFIG_PWM_IPQ CONFIG_ARM_PSCI_CPUIDLE_DOMAIN CONFIG_SERIAL_MSM
+  CONFIG_SERIAL_MSM_CONSOLE CONFIG_RFKILL CONFIG_CFG80211 CONFIG_MAC80211 CONFIG_ATH11K
+  CONFIG_ATH11K_AHB CONFIG_QRTR CONFIG_QRTR_SMD CONFIG_RPMSG_QCOM_GLINK_SMEM
+  CONFIG_NET_DSA CONFIG_NET_DSA_TAG_QCA CONFIG_BRIDGE CONFIG_IPV6 CONFIG_LEDS_GPIO
+  CONFIG_DEVTMPFS CONFIG_DEVTMPFS_MOUNT CONFIG_EXT4_FS CONFIG_EXT4_FS_POSIX_ACL
+  CONFIG_EXT4_FS_SECURITY CONFIG_AUTOFS_FS CONFIG_FANOTIFY CONFIG_FHANDLE CONFIG_TMPFS
+  CONFIG_CGROUPS CONFIG_CGROUP_FREEZER CONFIG_CGROUP_DEVICE CONFIG_CGROUP_PIDS
+  CONFIG_CGROUP_CPUACCT CONFIG_CGROUP_BPF CONFIG_CGROUP_SCHED CONFIG_FAIR_GROUP_SCHED
+  CONFIG_CFS_BANDWIDTH CONFIG_CPUSETS CONFIG_MEMCG CONFIG_NAMESPACES CONFIG_UTS_NS
+  CONFIG_IPC_NS CONFIG_USER_NS CONFIG_PID_NS CONFIG_NET_NS CONFIG_SECCOMP CONFIG_SECCOMP_FILTER
+  CONFIG_AIO CONFIG_POSIX_MQUEUE CONFIG_KEYS CONFIG_BPF CONFIG_BPF_SYSCALL CONFIG_BPF_JIT
+  CONFIG_BPF_JIT_DEFAULT_ON CONFIG_BPF_STREAM_PARSER CONFIG_DEBUG_INFO CONFIG_DEBUG_INFO_BTF
+  CONFIG_KPROBES CONFIG_KPROBE_EVENTS CONFIG_BPF_EVENTS CONFIG_PERF_EVENTS CONFIG_FTRACE
+  CONFIG_NET_INGRESS CONFIG_NET_EGRESS CONFIG_NET_CLS_ACT CONFIG_NET_SCH_INGRESS
+  CONFIG_NET_CLS_BPF CONFIG_USB_DWC3_QCOM CONFIG_USB_DWC3 CONFIG_USB_XHCI_PLATFORM
+  CONFIG_USB_STORAGE CONFIG_USB_UAS CONFIG_EXFAT_FS CONFIG_VFAT_FS CONFIG_NTFS3_FS
+  CONFIG_PCIE_QCOM CONFIG_PHY_QCOM_QUSB2 CONFIG_PHY_QCOM_PCIE2
+)
+missing=()
+for opt in "${need_y[@]}"; do
+  grep -q "^${opt}=y$" .config || missing+=("$opt")
+done
+if [ "${#missing[@]}" -gt 0 ]; then
+  echo "ERROR: missing required mainline kernel options: ${missing[*]}"
+  exit 1
+fi
+grep -q '^CONFIG_CMDLINE="root=/dev/mmcblk0p28 rootfstype=ext4 rootwait rw console=ttyMSM0,115200n8"$' .config || { echo "ERROR: bad CONFIG_CMDLINE"; exit 1; }
+grep -q '^CONFIG_CMDLINE_FORCE=y$' .config || { echo "ERROR: CONFIG_CMDLINE_FORCE missing"; exit 1; }
+grep -q '^# CONFIG_DEBUG_INFO_REDUCED is not set$' .config || { echo "ERROR: DEBUG_INFO_REDUCED should be off"; exit 1; }
+grep -q '^# CONFIG_HSR is not set$' .config || { echo "ERROR: HSR should be off so NET_DSA can be built-in"; exit 1; }
+echo "mainline kernel config OK (all ${#need_y[@]} required options =y)"

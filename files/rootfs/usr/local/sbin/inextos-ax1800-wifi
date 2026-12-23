@@ -1,0 +1,45 @@
+#!/bin/bash
+# 保证 ath11k 驱动/固件在 iNextOS 启动前完成加载并记录诊断信息
+set -u
+LOG=/var/log/inextos-wifi-init.log
+mkdir -p /var/log
+exec >>"$LOG" 2>&1
+
+echo "[$(date '+%F %T')] ===== inextos-ax1800-wifi start ====="
+# ath11k 的 QMI 依赖 QRTR SMD 传输；缺失时驱动会卡在 QMI 等待且不会创建 phy。
+modprobe qrtr-smd 2>&1 || true
+modprobe ath11k_ahb 2>&1 || true
+modprobe ath11k 2>&1 || true
+
+for _ in $(seq 1 40); do
+  compgen -G "/sys/class/ieee80211/phy*" >/dev/null && break
+  sleep 0.25
+done
+
+echo "phy list: $(ls /sys/class/ieee80211 2>/dev/null | tr '\n' ' ')"
+lsmod 2>/dev/null | grep -E 'ath11k|cfg80211|mac80211|qca' || true
+for p in /sys/class/ieee80211/phy*; do
+  [ -e "$p" ] || continue
+  echo "phy $(basename "$p"): $(readlink -f "$p/device/driver" 2>/dev/null || true)"
+done
+
+# iNextOS 使用固定接口名 wlan0；启动前先建好，hostapd 包装脚本会按实际配置频段再迁移 phy。
+if ! iw dev 2>/dev/null | grep -q 'Interface wlan0'; then
+  for p in /sys/class/ieee80211/phy*; do
+    [ -e "$p" ] || continue
+    phy=$(basename "$p")
+    if iw phy "$phy" info 2>/dev/null | grep -q '5745'; then
+      echo "[$(date '+%F %T')] creating wlan0 on $phy"
+      iw phy "$phy" interface add wlan0 type managed 2>&1 || true
+      ip link set wlan0 up 2>/dev/null || true
+      break
+    fi
+  done
+fi
+
+echo "iw dev:"
+iw dev 2>&1 || true
+echo "firmware:"
+ls -l /lib/firmware/ath11k/IPQ6018/hw1.0/cal-ahb-c000000.wifi.bin \
+      /lib/firmware/IPQ6018/cal-ahb-c000000.wifi.bin 2>&1 || true
+echo "[$(date '+%F %T')] ===== inextos-ax1800-wifi end ====="

@@ -1,0 +1,23 @@
+# 构建产物与本地工作目录
+out/
+work/
+.work/
+downloads/
+release/
+*.img
+*.ext4
+*.ext4.xz
+*.itb
+*.tar.gz
+*.zip
+*.log
+
+# 编辑器与系统文件
+.DS_Store
+*.swp
+rootfs-mnt/
+rootdir/
+
+# Python 缓存
+__pycache__/
+*.py[cod]

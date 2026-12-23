@@ -1,0 +1,39 @@
+#!/bin/bash
+# 无 RTC、无 systemd-timesyncd 环境下的开机自动校时。
+# 通过 HTTP 响应头的 Date 字段获取 UTC 时间，再设置系统时钟和时区。
+set -u
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+LOG=/var/log/inextos-timesync.log
+mkdir -p /var/log
+exec >>"$LOG" 2>&1
+
+URLS="http://www.baidu.com http://www.qq.com http://www.taobao.com http://connect.rom.miui.com/generate_204"
+
+if [ -f /usr/share/zoneinfo/Asia/Shanghai ]; then
+  ln -sfn /usr/share/zoneinfo/Asia/Shanghai /etc/localtime 2>/dev/null || true
+  echo "Asia/Shanghai" > /etc/timezone 2>/dev/null || true
+fi
+
+sync_from_url() {
+  url="$1"
+  hdr=$(curl -sI --max-time 5 "$url" 2>/dev/null | awk -F': ' 'tolower($1)=="date"{print $2; exit}' | tr -d '\r')
+  [ -n "$hdr" ] || return 1
+  ts=$(date -u -d "$hdr" +%s 2>/dev/null) || return 1
+  # 拒绝明显错误的旧日期（2025-01-01 之前）
+  [ "$ts" -gt 1735689600 ] || return 1
+  date -u -s "@$ts" >/dev/null 2>&1 || return 1
+  return 0
+}
+
+for attempt in $(seq 1 60); do
+  for url in $URLS; do
+    if sync_from_url "$url"; then
+      echo "[$(date -Is)] timesync OK via $url"
+      exit 0
+    fi
+  done
+  sleep 5
+done
+
+echo "[$(date -Is)] timesync failed after retries"
+exit 0

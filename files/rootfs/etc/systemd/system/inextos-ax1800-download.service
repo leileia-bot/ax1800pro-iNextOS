@@ -1,0 +1,13 @@
+[Unit]
+Description=Mount AX1800 Pro download partition (p27) at /downloads
+After=local-fs.target
+Before=inextos-ax1800-network.service roceos.service
+ConditionPathExists=/dev/mmcblk0p27
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/inextos-ax1800-download
+
+[Install]
+WantedBy=multi-user.target

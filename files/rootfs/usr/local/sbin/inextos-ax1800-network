@@ -1,0 +1,37 @@
+#!/bin/bash
+# 亚瑟 AX1800 Pro 有线网络启动脚本。
+# 实机校准映射：物理 LAN1=lan1、LAN2=lan2、LAN3=lan3、物理 WAN=wan。
+# 这里只把三个物理 LAN 口 lan1/lan2/lan3 桥接到 br-lan1（iNextOS 的 LAN 网桥名），物理 WAN 口 wan 保持独立。
+set -u
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+
+# 等有线网口出现（最多 15 秒）
+for _ in $(seq 1 60); do
+  [ -e /sys/class/net/lan1 ] && [ -e /sys/class/net/lan2 ] && [ -e /sys/class/net/lan3 ] && [ -e /sys/class/net/wan ] && break
+  sleep 0.25
+done
+
+modprobe bridge 2>/dev/null || true
+modprobe br_netfilter 2>/dev/null || true
+
+ip link add br-lan1 type bridge 2>/dev/null || true
+ip link set dev br-lan1 up 2>/dev/null || true
+
+# WAN(wan) 也要拉起来，供 iNextOS 的 WAN DHCP/PPPoE 使用
+for n in lan1 lan2 lan3 wan; do
+  [ -e "/sys/class/net/$n" ] || continue
+  ip link set dev "$n" up 2>/dev/null || true
+done
+
+# 仅物理 LAN 口加入 br-lan1，物理 WAN(wan) 不加桥
+for n in lan1 lan2 lan3; do
+  [ -e "/sys/class/net/$n" ] || continue
+  ip link set dev "$n" master br-lan1 2>/dev/null || true
+done
+
+ip addr flush dev br-lan1 2>/dev/null || true
+ip addr add 192.168.1.1/24 dev br-lan1 2>/dev/null || true
+
+sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || true
+ip link set dev br-lan1 up

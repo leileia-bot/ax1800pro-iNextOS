@@ -1,0 +1,13 @@
+[Unit]
+Description=iNextOS AX1800 Pro WiFi driver init
+After=inextos-ax1800-cal.service systemd-modules-load.service local-fs.target
+Before=roceos.service
+Wants=inextos-ax1800-cal.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/inextos-ax1800-wifi
+
+[Install]
+WantedBy=multi-user.target

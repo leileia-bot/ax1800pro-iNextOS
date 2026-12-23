@@ -1,0 +1,13 @@
+[Unit]
+Description=Auto mount USB storage partitions under /mnt/usb
+After=local-fs.target systemd-udevd.service
+Wants=systemd-udevd.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/inextos-ax1800-usb
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,558 @@
+name: build-inextos-mainline
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  KERNEL_VERSION: '6.18.70'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare host
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential bzip2 ca-certificates ccache cpio curl \
+            device-tree-compiler dwarves e2fsprogs e2tools file flex gcc-aarch64-linux-gnu \
+            git jq kmod libelf-dev libncurses-dev libssl-dev openssl patch perl pkgconf \
+            python3 python3-dev python3-pyelftools rsync swig u-boot-tools unzip wget xz-utils \
+            zip zlib1g-dev zstd
+          sudo timedatectl set-timezone Asia/Shanghai
+          echo "RELEASE_TAG=ax1800pro-iNextOS-mainline-$(TZ=Asia/Shanghai date +%Y%m%d-%H%M%S)" >> "$GITHUB_ENV"
+          nproc
+          aarch64-linux-gnu-gcc --version | head -1
+
+      - name: Resolve latest iNextOS source
+        id: resolve
+        run: |
+          set -euo pipefail
+          python3 scripts/resolve-inext-source.py
+          {
+            echo "### 本次构建源"
+            echo "- 内核: 主线 Linux \`${KERNEL_VERSION}\` + OpenWrt qualcommax 补丁集（不依赖 OpenWrt 构建系统）"
+            echo "- iNextOS: \`${INEXT_VERSION}\` (${INEXT_FILENAME})"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Download mainline Linux
+        run: |
+          set -euo pipefail
+          URL="https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-${KERNEL_VERSION}.tar.xz"
+          echo "download $URL"
+          ok=0
+          for i in 1 2 3 4 5; do
+            echo "attempt $i"
+            if curl -fL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --speed-limit 1024 --speed-time 60 -o /tmp/linux.tar.xz "$URL"; then ok=1; break; fi
+            sleep 10
+          done
+          [ "$ok" = 1 ] || { echo "ERROR: 主线内核下载失败"; exit 1; }
+          ls -lh /tmp/linux.tar.xz
+          mkdir -p linux
+          tar -xJf /tmp/linux.tar.xz --strip-components=1 -C linux
+          test "$(make -s -C linux kernelversion)" = "$KERNEL_VERSION" || { echo "ERROR: kernelversion mismatch"; exit 1; }
+          echo "$KERNEL_VERSION" > kernel-version.txt
+          echo "mainline kernel: $(make -s -C linux kernelversion)"
+
+      - name: Prepare mainline kernel for AX1800 Pro
+        run: |
+          set -euo pipefail
+          bash scripts/prepare-mainline-kernel.sh "$PWD/linux"
+          grep -q '^CONFIG_LOCALVERSION=""$' linux/.config
+          echo "mainline kernel prepared"
+
+      - name: Build mainline kernel, modules and DTB
+        run: |
+          set -euo pipefail
+          MAKE_ARGS="ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-"
+          make -C linux $MAKE_ARGS -j"$(nproc)" Image modules qcom/ipq6000-re-ss-01.dtb > /tmp/mainline-build.log 2>&1
+          tail -30 /tmp/mainline-build.log
+          IMAGE=linux/arch/arm64/boot/Image
+          DTB=linux/arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dtb
+          test -s "$IMAGE"; test -s "$DTB"
+          mkdir -p stage/modules_install stage/modules stage/firmware
+          make -C linux $MAKE_ARGS INSTALL_MOD_PATH="$PWD/stage/modules_install" modules_install > /tmp/mainline-modinstall.log 2>&1
+          MODROOT="stage/modules_install/lib/modules/${KERNEL_VERSION}"
+          test -d "$MODROOT"
+          cp -a "$MODROOT/." stage/modules/
+          cp "$IMAGE" stage/Image
+          cp "$DTB" stage/ipq6000-re-ss-01.dtb
+          cp linux/.config stage/kernel-config.txt
+          cp -a files/firmware/. stage/firmware/
+          KC=stage/kernel-config.txt
+          echo "=== kernel image / dtb ==="
+          ls -lh stage/Image stage/ipq6000-re-ss-01.dtb
+          echo "=== final kernel config checks ==="
+          for opt in CONFIG_DEVTMPFS=y CONFIG_DEVTMPFS_MOUNT=y CONFIG_CGROUPS=y CONFIG_CGROUP_FREEZER=y CONFIG_CGROUP_DEVICE=y CONFIG_NAMESPACES=y CONFIG_SECCOMP=y \
+            CONFIG_BPF=y CONFIG_BPF_SYSCALL=y CONFIG_BPF_JIT=y CONFIG_BPF_STREAM_PARSER=y CONFIG_DEBUG_INFO=y CONFIG_DEBUG_INFO_BTF=y \
+            CONFIG_KPROBES=y CONFIG_KPROBE_EVENTS=y CONFIG_BPF_EVENTS=y CONFIG_PERF_EVENTS=y \
+            CONFIG_NET_CLS_ACT=y CONFIG_NET_SCH_INGRESS=y CONFIG_NET_CLS_BPF=y CONFIG_NET_INGRESS=y CONFIG_NET_EGRESS=y \
+            CONFIG_QCOM_Q6V5_WCSS_SEC=y CONFIG_ATH11K=y CONFIG_ATH11K_AHB=y CONFIG_NET_DSA=y CONFIG_QCOM_EDMA=y CONFIG_QCOM_80211AX_PPE=y; do
+            grep -q "^$opt$" "$KC" || { echo "ERROR: 主线内核缺少 $opt"; exit 1; }
+          done
+          grep -q '^# CONFIG_DEBUG_INFO_REDUCED is not set$' "$KC" || { echo "ERROR: DEBUG_INFO_REDUCED 不应开启"; exit 1; }
+          grep -q '^CONFIG_CMDLINE="root=/dev/mmcblk0p28 rootfstype=ext4 rootwait rw console=ttyMSM0,115200n8"$' "$KC" || { echo "ERROR: kernel cmdline wrong"; exit 1; }
+          echo "=== modules ==="
+          NKO=$(find stage/modules -name '*.ko' | wc -l)
+          echo "module count: $NKO"
+          [ "$NKO" -ge 100 ] || { echo "ERROR: 主线构建产物模块过少 ($NKO)"; exit 1; }
+          echo "=== firmware files ==="
+          find stage/firmware -maxdepth 4 -type f | sed 's#stage/firmware/##' | sort | head -40
+          test -s stage/firmware/ath11k/IPQ6018/hw1.0/board-2.bin
+          # 只为真正编成模块(.ko)的驱动写 modules-load；内建驱动无需也无需在 modules-load.d 中出现
+          : > stage/modules-load.txt
+          for m in dwc3 dwc3-qcom xhci-plat-hcd usb-storage uas exfat vfat ntfs3 ath11k_ahb ath11k qrtr-smd; do
+            if [ -n "$(find stage/modules -name "$m.ko" -print -quit)" ]; then
+              echo "$m" >> stage/modules-load.txt
+            fi
+          done
+          echo "=== modules-load ==="
+          cat stage/modules-load.txt || true
+
+      - name: Build FIT kernel
+        run: |
+          set -e
+          cd stage
+          gzip -9 -n -c Image > Image.gz
+          ls -lh Image.gz
+          cat > kernel.its <<EOF
+          /dts-v1/;
+          / {
+              description = "iNextOS AX1800 Pro (JDCloud RE-SS-01)";
+              #address-cells = <1>;
+              images {
+                  kernel-1 {
+                      description = "Linux ${KERNEL_VERSION} mainline iNextOS";
+                      data = /incbin/("Image.gz");
+                      type = "kernel";
+                      arch = "arm64";
+                      os = "linux";
+                      compression = "gzip";
+                      load = <0x41000000>;
+                      entry = <0x41000000>;
+                      hash-1 { algo = "sha256"; };
+                  };
+                  fdt-1 {
+                      description = "JDCloud RE-SS-01 DTB";
+                      data = /incbin/("ipq6000-re-ss-01.dtb");
+                      type = "flat_dt";
+                      arch = "arm64";
+                      compression = "none";
+                      hash-1 { algo = "sha256"; };
+                  };
+              };
+              configurations {
+                  default = "config@cp03-c2";
+                  config@cp03-c2 {
+                      description = "iNextOS AX1800 Pro";
+                      kernel = "kernel-1";
+                      fdt = "fdt-1";
+                  };
+              };
+          };
+          EOF
+          mkimage -f kernel.its ../inextos-kernel.itb
+          ls -lh ../inextos-kernel.itb
+          dumpimage -l ../inextos-kernel.itb | head -40
+          K=$(stat -c%s ../inextos-kernel.itb)
+          echo "kernel.itb bytes=$K"
+          [ "$K" -lt 12582912 ] || { echo "内核 FIT 超过 12M 槽，需要裁剪/开启更强压缩"; exit 1; }
+
+      - name: Restore iNextOS image cache
+        id: inext-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: inext-cache/inext-src.img.xz
+          key: ${{ env.INEXT_CACHE_KEY }}
+
+      - name: Download iNextOS ARM64 image
+        run: |
+          set -e
+          mkdir -p inext-cache
+          if [ ! -s inext-cache/inext-src.img.xz ]; then
+            ok=0
+            for i in 1 2 3 4 5 6; do
+              echo "download attempt $i"
+              if curl -fL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --speed-limit 1024 --speed-time 60 -o inext-cache/inext-src.img.xz "$INEXT_SRC_URL"; then ok=1; break; fi
+              sleep 10
+            done
+            [ "$ok" = 1 ] || { echo "ERROR: iNextOS 镜像下载失败"; exit 1; }
+          fi
+          ls -lh inext-cache/inext-src.img.xz
+          xz -dc inext-cache/inext-src.img.xz > inext-src.img
+          ls -lh inext-src.img
+          python3 scripts/extract-rootfs.py inext-src.img rootfs-src.ext4 rootfs
+          rm -f inext-src.img
+          ls -lh rootfs-src.ext4
+
+      - name: Save iNextOS image cache
+        if: steps.inext-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: inext-cache/inext-src.img.xz
+          key: ${{ env.INEXT_CACHE_KEY }}
+
+      - name: Fetch latest DaeStudio ARM64 offline bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" \
+            https://api.github.com/repos/skylink9119/DaeStudio/releases/latest -o /tmp/daestudio-release.json
+          DAESTUDIO_VERSION=$(jq -r '.tag_name // empty' /tmp/daestudio-release.json)
+          ASSET_URL=$(jq -r '.assets[]? | select(.name == "daed-next-offline-arm64.run") | .browser_download_url' /tmp/daestudio-release.json | head -1)
+          ASSET_DIGEST=$(jq -r '.assets[]? | select(.name == "daed-next-offline-arm64.run") | .digest // empty' /tmp/daestudio-release.json | head -1)
+          [ -n "$DAESTUDIO_VERSION" ] && [ -n "$ASSET_URL" ] || { echo "ERROR: DaeStudio 最新 Release 缺少 ARM64 离线包"; exit 1; }
+          echo "DAESTUDIO_VERSION=${DAESTUDIO_VERSION}" >> "$GITHUB_ENV"
+          echo "DaeStudio latest release: ${DAESTUDIO_VERSION}"
+          curl -fL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
+            -o daed-next-offline-arm64.run "$ASSET_URL"
+          if [ -n "$ASSET_DIGEST" ]; then
+            echo "${ASSET_DIGEST#sha256:}  daed-next-offline-arm64.run" | sha256sum -c -
+          else
+            echo "WARN: Release API 未提供 digest，仅完成 HTTPS 下载" >&2
+          fi
+          rm -rf daestudio-pkg && mkdir -p daestudio-pkg
+          python3 - <<'PY'
+          import gzip, io, pathlib, tarfile
+          b = pathlib.Path("daed-next-offline-arm64.run").read_bytes()
+          marker = b"__ARCHIVE_BELOW__\n"
+          i = b.rfind(marker)
+          assert i > 0, "missing archive marker"
+          raw = gzip.decompress(b[i + len(marker):])
+          with tarfile.open(fileobj=io.BytesIO(raw)) as tf:
+              tf.extractall("daestudio-pkg")
+          PY
+          P=daestudio-pkg/daed-next-install
+          test -x "$P/daed-next-linux-arm64"
+          test -x "$P/runtime/dae-linux-arm64"
+          test -s "$P/runtime/geoip.dat"
+          test -s "$P/runtime/geosite.dat"
+          file "$P/daed-next-linux-arm64" | grep -q 'ARM aarch64'
+          file "$P/runtime/dae-linux-arm64" | grep -q 'ARM aarch64'
+          echo "DaeStudio ${DAESTUDIO_VERSION} arm64 bundle verified"
+
+      - name: Prepare iNextOS rootfs
+        run: |
+          set -e
+          MNT=$PWD/rootfs-mnt
+          mkdir -p "$MNT"
+          sudo mount -o loop rootfs-src.ext4 "$MNT"
+          trap 'sudo umount "$MNT" 2>/dev/null || true' EXIT
+
+          # 完整保留 iNextOS 原始 rootfs，不再裁剪任何组件（p28 有约 224.48GiB，空间充足）
+          sudo mkdir -p "$MNT/lib/modules/${KERNEL_VERSION}" "$MNT/lib/firmware" "$MNT/etc/modules-load.d"
+
+          # 拷贝新内核模块、固件与 modules-load
+          sudo cp -a --remove-destination stage/modules/. "$MNT/lib/modules/${KERNEL_VERSION}/"
+          # 原始 rootfs 的 regulatory.db / regulatory.db.p7s 是指向 /etc/alternatives 的绝对符号链接，
+          # 在宿主挂载点下会变成悬空链接；先删除旧链接，OpenWrt 没提供的 p7s 用原始 debian 文件补齐。
+          sudo find "$MNT/lib/firmware" -maxdepth 1 -type l \( -name 'regulatory.db' -o -name 'regulatory.db.p7s' \) -delete
+          sudo cp -a --remove-destination stage/firmware/. "$MNT/lib/firmware/"
+          for f in regulatory.db regulatory.db.p7s; do
+            if [ ! -f "$MNT/lib/firmware/$f" ] && [ -f "$MNT/lib/firmware/$f-debian" ]; then
+              sudo cp -a "$MNT/lib/firmware/$f-debian" "$MNT/lib/firmware/$f"
+            fi
+          done
+          test -f "$MNT/lib/firmware/regulatory.db" || { echo "ERROR: regulatory.db missing after firmware copy"; exit 1; }
+          test -f "$MNT/lib/firmware/regulatory.db.p7s" || { echo "ERROR: regulatory.db.p7s missing after firmware copy"; exit 1; }
+          sudo cp stage/modules-load.txt "$MNT/etc/modules-load.d/openwrt.conf"
+
+          # OpenWrt 的 ath11k-firmware 把固件平铺在 /lib/firmware/IPQ6018，
+          # 而 ipq-wifi 把 board-2.bin 装在 /lib/firmware/ath11k/IPQ6018/hw1.0。
+          # 两种路径都补齐，并用 ipq-wifi 的 board-2.bin 覆盖旧位置，确保 WiFi 校准生效。
+          NESTED="$MNT/lib/firmware/ath11k/IPQ6018/hw1.0"
+          FLAT="$MNT/lib/firmware/IPQ6018"
+          if [ -d "$FLAT" ]; then
+            sudo mkdir -p "$NESTED"
+            for f in "$FLAT"/*; do
+              [ -e "$f" ] || continue
+              b=$(basename "$f")
+              [ "$b" = "board-2.bin" ] && continue
+              [ -e "$NESTED/$b" ] || sudo cp -a "$f" "$NESTED/$b"
+            done
+          fi
+          if [ -f "$NESTED/board-2.bin" ]; then
+            sudo mkdir -p "$FLAT"
+            sudo cp -f "$NESTED/board-2.bin" "$FLAT/board-2.bin"
+          fi
+
+          # overlay（不保留 runner 的 1001 UID，避免 /etc/systemd/system 等目录变成非 root 属主）
+          sudo cp -a --no-preserve=ownership files/rootfs/. "$MNT/"
+          sudo chown root:root "$MNT/etc" "$MNT/etc/systemd" "$MNT/etc/systemd/system" "$MNT/etc/ssh" "$MNT/etc/modules-load.d" 2>/dev/null || true
+          sudo chown -R root:root "$MNT/etc/ssh" "$MNT/etc/systemd/system" "$MNT/usr/local/sbin" 2>/dev/null || true
+          sudo cp scripts/install-to-emmc.sh "$MNT/root/install-to-emmc.sh"
+          sudo chmod 755 "$MNT/root/install-to-emmc.sh"
+
+          # DaeStudio：面板 + dae 内核 + GeoIP/GeoSite
+          DS=daestudio-pkg/daed-next-install
+          sudo install -D -m 0755 "$DS/daed-next-linux-arm64" "$MNT/usr/local/bin/daed-next"
+          sudo install -D -m 0755 "$DS/runtime/dae-linux-arm64" "$MNT/usr/bin/dae"
+          sudo install -D -m 0644 "$DS/runtime/geoip.dat" "$MNT/usr/share/dae/geoip.dat"
+          sudo install -D -m 0644 "$DS/runtime/geosite.dat" "$MNT/usr/share/dae/geosite.dat"
+          sudo install -D -m 0644 "$DS/LICENSE" "$MNT/usr/share/doc/daed-next/LICENSE"
+          sudo install -D -m 0644 "$DS/runtime/CORE-NOTICE.txt" "$MNT/usr/share/doc/daed-next/CORE-NOTICE.txt"
+          sudo install -D -m 0755 "$DS/uninstall.sh" "$MNT/usr/share/daestudio/uninstall.sh"
+          sudo mkdir -p "$MNT/etc/dae/daed-next" "$MNT/var/log/dae"
+          sudo chmod 0755 "$MNT/etc/dae" "$MNT/etc/dae/daed-next" "$MNT/var/log/dae"
+
+          # hostapd：保留 iNextOS 自带 Debian hostapd 为 hostapd.real；
+          # 外层 /usr/sbin/hostapd 仅做频段迁移、频宽与 5GHz AX HE 参数补齐。
+          test -x "$MNT/usr/sbin/hostapd" || { echo "ERROR: missing hostapd binary"; exit 1; }
+          if [ ! -x "$MNT/usr/sbin/hostapd.real" ]; then
+            sudo cp -L "$MNT/usr/sbin/hostapd" "$MNT/usr/sbin/hostapd.real"
+            sudo chmod 755 "$MNT/usr/sbin/hostapd.real"
+          fi
+          sudo rm -rf "$MNT/usr/lib/inextos-openwrt-wifi"
+          sudo chmod 755 "$MNT/usr/local/sbin/inextos-ax1800-hostapd"
+          sudo install -m 755 "$MNT/usr/local/sbin/inextos-ax1800-hostapd" "$MNT/usr/sbin/hostapd"
+          echo "hostapd band/HE wrapper + native Debian hostapd installed"
+
+          # SSH：预置 host key 并确保 ssh.service 开机自启（root 密码在下面设为 root）
+          SSHDIR="$MNT/etc/ssh"
+          sudo mkdir -p "$SSHDIR" "$MNT/etc/systemd/system/multi-user.target.wants"
+          for t in rsa ecdsa ed25519; do
+            if [ ! -s "$SSHDIR/ssh_host_${t}_key" ]; then
+              sudo ssh-keygen -q -t "$t" -N '' -C "root@ax1800pro-iNextOS-edge" -f "$SSHDIR/ssh_host_${t}_key"
+            fi
+            sudo chmod 600 "$SSHDIR/ssh_host_${t}_key"
+            sudo chmod 644 "$SSHDIR/ssh_host_${t}_key.pub"
+          done
+          sudo ln -sfn /usr/lib/systemd/system/ssh.service "$MNT/etc/systemd/system/multi-user.target.wants/ssh.service"
+          sudo rm -f "$MNT/etc/ssh/sshd_not_to_be_run"
+          # /etc/ssh 必须是 root:root；否则 sshd StrictModes 会拒绝配置/主机密钥
+          sudo chown -R root:root "$SSHDIR"
+          sudo chmod 755 "$SSHDIR" "$SSHDIR/sshd_config.d"
+          sudo chmod 644 "$SSHDIR/sshd_config" "$SSHDIR/sshd_config.d"/*.conf
+          for t in rsa ecdsa ed25519; do sudo test -s "$SSHDIR/ssh_host_${t}_key"; done
+          # 开机在 ssh.service 之前再检查一次：补建缺失的 host key，并修正属主/权限
+          sudo chmod +x "$MNT/usr/local/sbin/inextos-ax1800-ssh-keygen"
+          sudo mkdir -p "$MNT/etc/systemd/system/ssh.service.wants"
+          sudo ln -sfn /etc/systemd/system/inextos-ax1800-ssh-keygen.service \
+            "$MNT/etc/systemd/system/multi-user.target.wants/inextos-ax1800-ssh-keygen.service"
+          sudo ln -sfn /etc/systemd/system/inextos-ax1800-ssh-keygen.service \
+            "$MNT/etc/systemd/system/ssh.service.wants/inextos-ax1800-ssh-keygen.service"
+          echo "SSH host keys and ssh.service enablement OK"
+
+          # 关闭 iStoreNext 首次网络覆盖脚本，改由我们的 bridge 服务接管
+          sudo find "$MNT/etc/systemd/system" -name '*istorenext-init-network*' -delete || true
+          printf '#!/bin/sh\nexit 0\n' | sudo tee "$MNT/usr/lib/istorenext/istorenext-init-network" >/dev/null
+          sudo chmod +x "$MNT/usr/lib/istorenext/istorenext-init-network"
+          sudo rm -f "$MNT/root/.not_logged_in_yet"
+
+          # root 密码设为 root，方便串口/SSH 登录
+          HASH=$(openssl passwd -6 -salt inextos root)
+          sudo python3 - "$MNT/etc/shadow" "$HASH" <<'PY'
+          import sys
+          p, h = sys.argv[1], sys.argv[2]
+          lines = open(p).read().splitlines()
+          out = []
+          for line in lines:
+              if line.startswith('root:'):
+                  parts = line.split(':')
+                  parts[1] = h
+                  line = ':'.join(parts)
+              out.append(line)
+          open(p, 'w').write('\n'.join(out) + '\n')
+          PY
+
+          # 确保模块依赖和关键文件存在
+          MODDIR="$MNT/lib/modules/${KERNEL_VERSION}"
+          sudo touch "$MODDIR/modules.order"
+          # OpenWrt 的 modules.builtin(.modinfo) 只写文件名，主机 depmod 要求带相对路径
+          if [ -f "$MODDIR/modules.builtin" ]; then
+            sudo sed -i -E 's#^([^/[:space:]].*\.ko)$#kernel/\1#' "$MODDIR/modules.builtin"
+          fi
+          if [ -f "$MODDIR/modules.builtin.modinfo" ]; then
+            sudo sed -i -E 's#^([^/:[:space:]].*\.ko):#kernel/\1:#' "$MODDIR/modules.builtin.modinfo"
+          fi
+          sudo depmod -a -b "$MNT" "${KERNEL_VERSION}"
+          sudo test -s "$MODDIR/modules.dep"
+          # 主线内核下这些驱动可能是内建(=y)或模块(=m)：两种形态都必须可用。
+          drv_ok() {
+            local m="$1"
+            sudo find "$MODDIR" -name "$m.ko" -print -quit | grep -q . && return 0
+            sudo grep -qE "(^|/)$m\.ko$" "$MODDIR/modules.builtin"
+          }
+          sudo grep -qE '(^|/)ath11k_ahb\.ko' "$MODDIR/modules.dep" "$MODDIR/modules.builtin" || { echo "ERROR: 主线内核未提供 ath11k_ahb (module/builtin)"; exit 1; }
+          for um in dwc3 dwc3-qcom xhci-plat-hcd usb-storage uas; do
+            drv_ok "$um" || { echo "ERROR: 主线内核缺少驱动 $um (module/builtin)"; exit 1; }
+            if sudo find "$MODDIR" -name "$um.ko" -print -quit | grep -q .; then
+              grep -qx "$um" "$MNT/etc/modules-load.d/openwrt.conf" || { echo "ERROR: modules-load 缺少模块 $um"; exit 1; }
+            fi
+          done
+          test -x "$MNT/usr/local/sbin/inextos-ax1800-usb" || { echo "ERROR: missing USB automount script"; exit 1; }
+          test -L "$MNT/etc/systemd/system/multi-user.target.wants/inextos-ax1800-usb.service" || { echo "ERROR: USB automount service not enabled"; exit 1; }
+          echo "modules.dep lines: $(sudo wc -l < "$MODDIR/modules.dep")"
+          test -d "$MNT/lib/modules/${KERNEL_VERSION}"
+          test -f "$MNT/lib/firmware/ath11k/IPQ6018/hw1.0/board-2.bin" || { echo "ERROR: missing ath11k board-2.bin"; find "$MNT/lib/firmware" -maxdepth 4 -type f | head -50; exit 1; }
+          test -x "$MNT/usr/local/sbin/inextos-ax1800-wifi" || { echo "ERROR: missing wifi init script"; exit 1; }
+          test -x "$MNT/usr/local/sbin/inextos-ax1800-hostapd" || { echo "ERROR: missing hostapd band/HE wrapper"; exit 1; }
+          test -x "$MNT/usr/sbin/hostapd.real" || { echo "ERROR: missing native Debian hostapd binary"; exit 1; }
+          head -c 4 "$MNT/usr/sbin/hostapd.real" | grep -q 'ELF' || { echo "ERROR: hostapd.real is not a native binary"; exit 1; }
+          test -x "$MNT/usr/sbin/hostapd_cli" || { echo "ERROR: missing native Debian hostapd_cli binary"; exit 1; }
+          test ! -e "$MNT/usr/lib/inextos-openwrt-wifi/wpad" || { echo "ERROR: OpenWrt wpad runtime should be removed"; exit 1; }
+          test ! -e "$MNT/usr/sbin/hostapd.debian" || { echo "ERROR: unexpected hostapd.debian backup"; exit 1; }
+          test ! -e "$MNT/usr/sbin/hostapd_cli.debian" || { echo "ERROR: unexpected hostapd_cli.debian backup"; exit 1; }
+          test ! -e "$MNT/usr/local/sbin/inextos-ax1800-hostapd-cli" || { echo "ERROR: hostapd_cli compat wrapper should be removed"; exit 1; }
+          grep -q 'REAL=/usr/sbin/hostapd.real' "$MNT/usr/sbin/hostapd" || { echo "ERROR: /usr/sbin/hostapd is not the wrapper"; exit 1; }
+          bash -n "$MNT/usr/sbin/hostapd"
+          grep -q 'fix_he_params' "$MNT/usr/sbin/hostapd" || { echo "ERROR: hostapd wrapper missing 5GHz HE parameter injection"; exit 1; }
+          grep -q 'fix_capabilities' "$MNT/usr/sbin/hostapd" || { echo "ERROR: hostapd wrapper missing full HT/VHT capability injection"; exit 1; }
+          grep -q 'SU-BEAMFORMER' "$MNT/usr/sbin/hostapd" || { echo "ERROR: hostapd wrapper missing VHT SU beamformer capability"; exit 1; }
+          grep -q 'MU-BEAMFORMER' "$MNT/usr/sbin/hostapd" || { echo "ERROR: hostapd wrapper missing VHT MU beamformer capability"; exit 1; }
+          grep -q 'MAX-A-MPDU-LEN-EXP' "$MNT/usr/sbin/hostapd" || { echo "ERROR: hostapd wrapper missing VHT A-MPDU capability"; exit 1; }
+          grep -q 'he_mu_beamformer=1' "$MNT/usr/sbin/hostapd" || { echo "ERROR: hostapd wrapper missing HE MU beamformer"; exit 1; }
+          grep -q 'he_mu_edca_ac_be_aifsn=8' "$MNT/usr/sbin/hostapd" || { echo "ERROR: hostapd wrapper missing HE MU EDCA"; exit 1; }
+          grep -q 'os.urandom(1)\[0\] % 63 + 1' "$MNT/usr/sbin/hostapd" || { echo "ERROR: hostapd wrapper must use valid 1..63 BSS color"; exit 1; }
+          ! grep -q 'he_bss_color=128' "$MNT/usr/sbin/hostapd" || { echo "ERROR: he_bss_color=128 breaks Debian hostapd on nl80211"; exit 1; }
+          grep -q 'hw_mode not in ("a", "g")' "$MNT/usr/sbin/hostapd" || { echo "ERROR: hostapd HE fix must cover 2.4GHz and 5GHz"; exit 1; }
+          grep -q 'if hw_mode == "a":' "$MNT/usr/sbin/hostapd" || { echo "ERROR: hostapd wrapper must limit ieee80211h to 5GHz"; exit 1; }
+          ! grep -q 'ensure_conf' "$MNT/usr/sbin/hostapd" || { echo "ERROR: 实验版不应注入 ieee80211ax 兼容修复"; exit 1; }
+          ! grep -q 'ieee80211ax=0' "$MNT/usr/sbin/hostapd" || { echo "ERROR: 实验版不应注入 ieee80211ax=0 兼容修复"; exit 1; }
+          ! grep -q 'disassoc_low_ack=0' "$MNT/usr/sbin/hostapd" || { echo "ERROR: 实验版不应注入 disassoc_low_ack=0 兼容修复"; exit 1; }
+          ! grep -q 'dtim_period=1' "$MNT/usr/sbin/hostapd" || { echo "ERROR: 实验版不应注入 dtim_period=1 兼容修复"; exit 1; }
+          grep -q '5745' "$MNT/usr/local/sbin/inextos-ax1800-wifi" || { echo "ERROR: wifi init script missing 5GHz wlan0 setup"; exit 1; }
+          grep -q 'modprobe qrtr-smd' "$MNT/usr/local/sbin/inextos-ax1800-wifi" || { echo "ERROR: wifi init script must load qrtr-smd before ath11k"; exit 1; }
+          grep -qx 'qrtr-smd' "$MNT/etc/modules-load.d/inextos-wifi.conf" || { echo "ERROR: qrtr-smd autoload missing"; exit 1; }
+          sudo grep -qE '(^|/)qrtr-smd\.ko' "$MODDIR/modules.dep" "$MODDIR/modules.builtin" || { echo "ERROR: 主线内核缺少 qrtr-smd (module/builtin)"; exit 1; }
+          test -x "$MNT/usr/local/sbin/inextos-ax1800-timesync" || { echo "ERROR: missing HTTP timesync script"; exit 1; }
+          grep -q 'www.baidu.com' "$MNT/usr/local/sbin/inextos-ax1800-timesync" || { echo "ERROR: timesync script missing HTTP Date source"; exit 1; }
+          test -L "$MNT/etc/systemd/system/multi-user.target.wants/inextos-ax1800-timesync.service" || { echo "ERROR: timesync service not enabled"; exit 1; }
+          test -x "$MNT/usr/local/sbin/inextos-ax1800-led" || { echo "ERROR: missing LED setup script"; exit 1; }
+          test -L "$MNT/etc/systemd/system/multi-user.target.wants/inextos-ax1800-led.service" || { echo "ERROR: LED service not enabled"; exit 1; }
+          grep -q '^leds-gpio$' "$MNT/etc/modules-load.d/inextos-leds.conf" || { echo "ERROR: leds-gpio autoload missing"; exit 1; }
+          test -x "$MNT/usr/local/sbin/inextos-ax1800-growroot" || { echo "ERROR: missing growroot script"; exit 1; }
+          test -L "$MNT/etc/systemd/system/multi-user.target.wants/inextos-ax1800-growroot.service" || { echo "ERROR: growroot service not enabled"; exit 1; }
+          test -x "$MNT/usr/local/sbin/inextos-ax1800-download" || { echo "ERROR: missing download partition script"; exit 1; }
+          test -L "$MNT/etc/systemd/system/multi-user.target.wants/inextos-ax1800-download.service" || { echo "ERROR: download partition service not enabled"; exit 1; }
+          grep -q 'mmcblk0p27' "$MNT/usr/local/sbin/inextos-ax1800-download" || { echo "ERROR: download script not using p27"; exit 1; }
+          ! grep -qE 'qca_nss_dp|qca_ssdk' "$MNT/etc/modules-load.d/openwrt.conf" || { echo "ERROR: modules-load 仍包含 NSS 模块（会与 dae eBPF 冲突）"; exit 1; }
+          ! grep -qE 'qca_nss_dp|qca_ssdk' "$MNT/usr/local/sbin/inextos-ax1800-network" || { echo "ERROR: network 脚本仍尝试 modprobe NSS"; exit 1; }
+          ! grep -qE 'qca_nss_dp|qca_ssdk' "$MNT/usr/local/sbin/inextos-ax1800-wifi" || { echo "ERROR: wifi 脚本仍尝试 modprobe NSS"; exit 1; }
+          grep -Fq 'P28_SIZE=$((N - P28_START - 33))' scripts/install-to-emmc.sh || { echo "ERROR: installer is not using dynamic p28 sizing"; exit 1; }
+          ! grep -q 'gpt-backup.bin' scripts/install-to-emmc.sh || { echo "ERROR: installer still references fixed gpt-backup.bin"; exit 1; }
+          grep -q '^/dev/mmcblk0p28 / ext4' "$MNT/etc/fstab" || { echo "ERROR: fstab root is not p28"; exit 1; }
+          grep -q '^/dev/mmcblk0p26 none swap sw 0 0$' "$MNT/etc/fstab" || { echo "ERROR: fstab swap p26 missing"; exit 1; }
+          grep -q '^CONFIG_CMDLINE="root=/dev/mmcblk0p28 rootfstype=ext4 rootwait rw console=ttyMSM0,115200n8"$' kernel.config || { echo "ERROR: kernel cmdline not p28"; exit 1; }
+          grep -q 'mmcblk0p28' "$MNT/usr/local/sbin/inextos-ax1800-growroot" || { echo "ERROR: growroot not using p28"; exit 1; }
+          test -x "$MNT/usr/local/bin/daed-next" || { echo "ERROR: missing daed-next binary"; exit 1; }
+          test -x "$MNT/usr/bin/dae" || { echo "ERROR: missing dae core"; exit 1; }
+          test -s "$MNT/usr/share/dae/geoip.dat" || { echo "ERROR: missing geoip.dat"; exit 1; }
+          test -s "$MNT/usr/share/dae/geosite.dat" || { echo "ERROR: missing geosite.dat"; exit 1; }
+          test -L "$MNT/etc/systemd/system/multi-user.target.wants/daed-next.service" || { echo "ERROR: daed-next service not enabled"; exit 1; }
+          test -L "$MNT/etc/systemd/system/multi-user.target.wants/dae.service" || { echo "ERROR: dae service not enabled"; exit 1; }
+          grep -q ':2023' "$MNT/etc/systemd/system/daed-next.service" || { echo "ERROR: daed-next port not 2023"; exit 1; }
+          test -x "$MNT/usr/local/sbin/inextos-ax1800-wifi-seed" || { echo "ERROR: missing wifi seed script"; exit 1; }
+          test -L "$MNT/etc/systemd/system/multi-user.target.wants/inextos-ax1800-wifi.service" || { echo "ERROR: wifi service not enabled"; exit 1; }
+          test -L "$MNT/etc/systemd/system/multi-user.target.wants/inextos-ax1800-wifi-seed.service" || { echo "ERROR: wifi seed service not enabled"; exit 1; }
+          test -L "$MNT/etc/systemd/system/multi-user.target.wants/ssh.service" || { echo "ERROR: ssh service not enabled"; exit 1; }
+          test -x "$MNT/usr/local/sbin/inextos-ax1800-ssh-keygen" || { echo "ERROR: missing ssh-keygen helper"; exit 1; }
+          test "$(sudo stat -c %u "$MNT/etc")" = "0" || { echo "ERROR: /etc not owned by root"; exit 1; }
+          test "$(sudo stat -c %u "$MNT/etc/systemd/system")" = "0" || { echo "ERROR: /etc/systemd/system not owned by root"; exit 1; }
+          test -f "$MNT/etc/systemd/system/ssh.service.d/10-inextos-runsshd.conf" || { echo "ERROR: missing ssh drop-in"; exit 1; }
+          test -L "$MNT/etc/systemd/system/ssh.service.wants/inextos-ax1800-ssh-keygen.service" || { echo "ERROR: ssh keygen service not wired to ssh.service"; exit 1; }
+          test -f "$MNT/etc/systemd/system/redis-server.service.d/10-inextos-arm64-cow.conf" || { echo "ERROR: missing redis ARM64 COW drop-in"; exit 1; }
+          grep -q -- '--ignore-warnings ARM64-COW-BUG' "$MNT/etc/systemd/system/redis-server.service.d/10-inextos-arm64-cow.conf" || { echo "ERROR: redis drop-in missing ARM64-COW-BUG workaround"; exit 1; }
+          grep -q 'br-lan1' "$MNT/usr/local/sbin/inextos-ax1800-network" || { echo "ERROR: network script does not use br-lan1"; exit 1; }
+          for unit in openvswitch-switch.service ovs-vswitchd.service ovsdb-server.service ovs-record-hostname.service; do
+            test "$(readlink "$MNT/etc/systemd/system/$unit" 2>/dev/null)" = "/dev/null" || { echo "ERROR: $unit 未屏蔽（缺少内核 openvswitch 模块时应默认禁用 OVS 服务）"; exit 1; }
+          done
+          grep -q 'for n in lan1 lan2 lan3; do' "$MNT/usr/local/sbin/inextos-ax1800-network" || { echo "ERROR: network script must bridge only lan1/lan2/lan3, not WAN"; exit 1; }
+          ! grep -qE 'br-lan([^1]|$)' "$MNT/usr/local/sbin/inextos-ax1800-network" || { echo "ERROR: stale br-lan reference in network script"; exit 1; }
+          grep -q '192.168.1.1/24' "$MNT/usr/local/sbin/inextos-ax1800-network" || { echo "ERROR: LAN IP not 192.168.1.1"; exit 1; }
+          ! grep -q '192.168.100.1' "$MNT/usr/local/sbin/inextos-ax1800-network" || { echo "ERROR: stale 192.168.100.1 in network script"; exit 1; }
+          echo "rootfs prepared; size:"
+          sudo du -sh "$MNT"
+
+          mkdir -p rootdir
+          sudo rsync -aHAX --numeric-ids "$MNT"/ rootdir/
+          sudo umount "$MNT"
+          trap - EXIT
+
+      - name: Build ext4 rootfs image
+        run: |
+          set -euo pipefail
+          USED_MB=$(sudo du -sm rootdir | awk '{print $1}')
+          FINAL_MB=$(( USED_MB + USED_MB / 5 + 512 ))
+          [ "$FINAL_MB" -lt 4096 ] && FINAL_MB=4096
+          echo "rootdir used=${USED_MB}MiB final=${FINAL_MB}MiB"
+          sudo mke2fs -t ext4 -O ^orphan_file -F -L rootfs -U 2168195b-8f4a-4c0c-b63e-023a3d49cf36 \
+            -b 4096 -d rootdir -m 1 -N 1048576 rootfs-final.ext4 "${FINAL_MB}M"
+          sudo e2fsck -fy rootfs-final.ext4 || true
+          sudo e2fsck -fn rootfs-final.ext4
+          ls -lh rootfs-final.ext4
+          sudo debugfs -R "ls -l /lib/modules/${KERNEL_VERSION}" rootfs-final.ext4 | head -15
+          sudo debugfs -R 'ls -l /usr/local/sbin' rootfs-final.ext4 | head -10
+          sudo debugfs -R 'cat /etc/fstab' rootfs-final.ext4
+          mkdir -p release
+          xz -T0 -3 --check=crc32 -c rootfs-final.ext4 > release/inextos-rootfs-ax1800pro.ext4.xz
+          cp inextos-kernel.itb release/
+          cp scripts/install-to-emmc.sh release/
+          cp repartition/LAYOUT.txt release/gpt-layout.txt
+          cp kernel-version.txt release/mainline-kernel-version.txt
+          {
+            echo "kernel_flavor=mainline"
+            echo "kernel_version=${KERNEL_VERSION}"
+            echo "kernel_source=https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-${KERNEL_VERSION}.tar.xz"
+            echo "board_patchset=openwrt-qualcommax-134+generic-830-5"
+            echo "inextos_version=${INEXT_VERSION}"
+            echo "inextos_file=${INEXT_FILENAME}"
+            echo "inextos_file_mtime=${INEXT_FILE_MTIME}"
+            echo "daestudio_version=${DAESTUDIO_VERSION}"
+          } > release/build-versions.txt
+          (cd release && sha256sum * > sha256sums.txt)
+          ls -lh release
+
+      - name: Publish Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          NOTES="iNextOS ARM64（${INEXT_VERSION} / ${INEXT_FILENAME}）适配京东云亚瑟 AX1800 Pro（IPQ6000，eMMC）—— **主线 Linux ${KERNEL_VERSION} 测试版**（不再使用 OpenWrt 内核/构建系统，只应用 OpenWrt qualcommax 板级驱动补丁集与固定 DTS；测试版，先验证可启动）
+          - 内核源码：主线 Linux ${KERNEL_VERSION}（kernel.org longterm 稳定版），使用 arm64 主线官方 defconfig 基线与本仓库 kernel.config 片段
+          - 板级适配：在主线 6.18.70 上应用 134 个 OpenWrt qualcommax 补丁 + 5 个 generic pending-6.18 830 系列补丁（WCSS secure PIL），叠加 qualcommax/files 驱动（EDMA/PPE/PCS uniphy 等）、亚瑟 ipq6000-re-ss-01 DTS（修正两个 LAN 标签：port@2=lan3、port@4=lan1，使物理 LAN1=lan1、LAN2=lan2、LAN3=lan3、物理 WAN=wan）
+          - 与旧版关系：iNextOS 用户态仍是 Debian 13 trixie rootfs（与原 edge 仓库相同），仅替换内核构建路径；不再需要 OpenWrt 构建系统，OpenWrt 只作为驱动补丁来源
+          - 无线：主线内核自带 ath11k/ath11k_ahb（内建），配合仓库附带 IPQ6018 hw1.0 固件与 board-2.bin（覆盖为 board-jdcloud_re-ss-01.ipq6018）；保留 iNextOS 原生 Debian hostapd 包装
+          - 网络：QCOM_EDMA / QCOM_80211AX_PPE / PCS_QCA_UNIPHY / NET_DSA 均编入主线内核；首次启动按 iNextOS 原流程接管板级网络脚本
+          - 根文件系统：完整保留 iNextOS ARM64 原始 rootfs + DaeStudio（${DAESTUDIO_VERSION}）+ 本仓库 rootfs overlay，根分区首次启动扩展
+          - 构建产物仍按 p16 内核 FIT 槽 <12MiB 限制检查，p28 rootfs ext4.xz，安装方式与 edge 仓库一致
+          - 首次启动管理地址：http://192.168.1.1；SSH root 密码：root
+          - 注意：这是**主线内核首次启动测试版**（实验性），主线和 OpenWrt 内核在 IPQ6000 控制器驱动上可能有细节行为差异；如串口日志显示缺驱动/网络异常，请把串口日志发回继续修。亚瑟 512MB/1GB RAM 下 iNextOS 运行仍偏紧。"
+          gh release create "$RELEASE_TAG" release/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "iNextOS AX1800 Pro 主线内核测试版 $RELEASE_TAG" \
+            --notes "$NOTES"
+
+
+  cleanup:
+    name: Cleanup old releases, tags and runs
+    needs: build
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Keep latest release, tag and workflow run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/cleanup-github.sh

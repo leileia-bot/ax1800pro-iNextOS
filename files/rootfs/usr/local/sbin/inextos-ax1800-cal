@@ -1,0 +1,39 @@
+#!/bin/bash
+# 从 eMMC p15 (ART) 提取亚瑟 WiFi 校准数据，供 ath11k IPQ6018 使用。
+# ART 位于 p15 偏移 0x1000 起 64KiB（与 OpenWrt 11-ath11k-caldata 的 0:ART 0x1000 0x10000 一致）。
+set -u
+ART=/dev/mmcblk0p15
+DIR=/lib/firmware/ath11k/IPQ6018/hw1.0
+FLAT=/lib/firmware/IPQ6018
+OUT="$DIR/cal-ahb-c000000.wifi.bin"
+OUT_FLAT="$FLAT/cal-ahb-c000000.wifi.bin"
+TMP=/tmp/cal-ahb-c000000.wifi.bin
+LOG=/var/log/inextos-wifi-init.log
+
+mkdir -p "$DIR" "$FLAT" /var/log
+exec >>"$LOG" 2>&1
+echo "[$(date '+%F %T')] ===== inextos-ax1800-cal start ====="
+
+for _ in $(seq 1 40); do
+  [ -b "$ART" ] && break
+  sleep 0.25
+done
+
+rm -f "$TMP"
+if [ -b "$ART" ]; then
+  dd if="$ART" of="$TMP" bs=4096 skip=1 count=16 status=none || true
+fi
+
+SZ=$(wc -c < "$TMP" 2>/dev/null || echo 0)
+echo "ART=$ART extracted_bytes=$SZ"
+if [ "$SZ" -eq 65536 ] && [ -n "$(tr -d '\000' < "$TMP" | head -c 1)" ]; then
+  cp -f "$TMP" "$OUT"
+  cp -f "$TMP" "$OUT_FLAT"
+  chmod 644 "$OUT" "$OUT_FLAT"
+  echo "ART calibration installed: $OUT ($(wc -c < "$OUT") bytes)"
+else
+  echo "WARN: ART calibration extraction failed (size=$SZ), keeping existing firmware if any"
+fi
+rm -f "$TMP"
+
+ls -l "$OUT" "$OUT_FLAT" 2>&1 || true

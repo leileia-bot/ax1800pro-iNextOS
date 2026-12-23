@@ -1,0 +1,59 @@
+#!/bin/sh
+# 自动挂载 USB 存储分区到 /mnt/usb/<分区名>（如 /mnt/usb/sda1），拔出后自动清理挂载点
+set -u
+BASE=/mnt/usb
+LOG=/var/log/inextos-usb.log
+mkdir -p "$BASE" /var/log
+log() { echo "[$(date '+%F %T')] $*" >> "$LOG"; }
+log "usb automount started"
+
+while :; do
+  for dev in /dev/sd[a-z][0-9]*; do
+    [ -b "$dev" ] || continue
+    name=${dev##*/}
+    grep -q "^$dev " /proc/mounts && continue
+    fail="/tmp/inextos-usb-fail-$name"
+    [ -e "$fail" ] && continue
+
+    type=$(blkid -o value -s TYPE "$dev" 2>/dev/null | head -n1 || true)
+    [ -n "$type" ] || continue
+
+    mp="$BASE/$name"
+    mkdir -p "$mp"
+    case "$type" in
+      exfat)  mtype=exfat;  opts="rw,noatime,uid=0,gid=0,umask=022" ;;
+      vfat)   mtype=vfat;   opts="rw,noatime,utf8=1,uid=0,gid=0,umask=022" ;;
+      ntfs3)  mtype=ntfs3;  opts="rw,noatime,uid=0,gid=0,umask=022" ;;
+      ntfs)   mtype=ntfs;   opts="rw,noatime,uid=0,gid=0,umask=022" ;;
+      ext2|ext3|ext4|xfs|btrfs) mtype="$type"; opts="rw,noatime" ;;
+      *) continue ;;
+    esac
+
+    if mount -t "$mtype" -o "$opts" "$dev" "$mp" >>"$LOG" 2>&1; then
+      log "mounted $dev ($type) -> $mp"
+    else
+      log "mount failed $dev ($type)"
+      touch "$fail"
+      rmdir "$mp" 2>/dev/null || true
+    fi
+  done
+
+  # 清理已拔出设备的挂载点和失败标记
+  for mp in "$BASE"/*; do
+    [ -d "$mp" ] || continue
+    dev=$(awk -v m="$mp" '$2 == m { print $1; exit }' /proc/mounts)
+    if [ -n "$dev" ] && [ ! -b "$dev" ]; then
+      umount -l "$mp" 2>/dev/null || true
+      rmdir "$mp" 2>/dev/null || true
+      log "unmounted removed $mp"
+    elif [ -z "$dev" ]; then
+      rmdir "$mp" 2>/dev/null || true
+    fi
+  done
+  for f in /tmp/inextos-usb-fail-*; do
+    [ -e "$f" ] || continue
+    n=${f##*-}
+    [ -b "/dev/$n" ] || rm -f "$f"
+  done
+  sleep 2
+done

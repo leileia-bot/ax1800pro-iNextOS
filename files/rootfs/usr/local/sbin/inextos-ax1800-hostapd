@@ -1,0 +1,401 @@
+#!/bin/bash
+# iNextOS 固定使用 wlan0 作为唯一 AP 接口，Web 切换 2.4G/5G 时不会迁移 phy。
+# 在真正启动 hostapd 前，按配置中的 channel 选择对应频段的 phy，并在需要时重建 wlan0。
+# 另：Web 切换 2.4G -> 5G 时 roceos 在 wlan0 仍停留在 2.4G phy 的情况下生成
+# roceos-ap.conf，会把 80MHz 频宽能力裁剪回 20MHz（配置里完全不写 VHT/HE 频宽行）。
+# 因此这里在迁移 phy 后，按 roceos 数据库中的 channel_width 补齐
+# 5GHz 20/40/80MHz 与 2.4GHz 20/40MHz 的 hostapd 频宽配置。
+set -u
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+REAL=/usr/sbin/hostapd.real
+CONF=/etc/hostapd/roceos-ap.conf
+LOG=/var/log/inextos-wifi-band.log
+
+if [ -f "$CONF" ] && grep -q '^interface=wlan0' "$CONF" 2>/dev/null; then
+  ch=$(awk -F= '/^channel=/{print $2; exit}' "$CONF" | tr -d '\r ')
+  probe=5745
+  case "$ch" in
+    ''|*[!0-9]*) ;;
+    *) [ "$ch" -ge 1 ] && [ "$ch" -le 14 ] && probe=2412 ;;
+  esac
+
+  target=""
+  for p in /sys/class/ieee80211/phy*; do
+    [ -e "$p" ] || continue
+    phy=$(basename "$p")
+    if iw phy "$phy" info 2>/dev/null | grep -q "$probe"; then
+      target="$phy"
+      break
+    fi
+  done
+
+  if [ -n "$target" ]; then
+    cur=""
+    if [ -e /sys/class/net/wlan0/phy80211 ]; then
+      cur=$(basename "$(readlink -f /sys/class/net/wlan0/phy80211)")
+    fi
+    if [ "$cur" != "$target" ]; then
+      echo "[$(date '+%F %T')] wlan0 $cur -> $target (channel=$ch)" >> "$LOG" 2>/dev/null || true
+      ip link set wlan0 down 2>/dev/null || true
+      iw dev wlan0 del 2>/dev/null || true
+      for _ in 1 2 3 4 5 6 7 8 9 10; do
+        [ -e /sys/class/net/wlan0 ] || break
+        sleep 0.2
+      done
+      for _ in 1 2 3 4 5 6 7 8 9 10; do
+        iw phy "$target" interface add wlan0 type __ap 2>/dev/null && break
+        sleep 0.2
+      done
+    fi
+    if [ -e /sys/class/net/wlan0 ]; then
+      ip link set wlan0 up 2>/dev/null || true
+      [ -e /sys/class/net/br-lan1 ] && ip link set wlan0 master br-lan1 2>/dev/null || true
+    fi
+  fi
+fi
+
+
+fix_ap_width() {
+  [ -f "$CONF" ] || return 0
+  python3 - "$CONF" <<'PY' 2>/dev/null || true
+import sqlite3, sys
+path = sys.argv[1]
+lines = open(path, "r", encoding="utf-8", errors="ignore").read().splitlines()
+def val(key, default=""):
+    for line in lines:
+        if line.startswith(key + "="):
+            return line.split("=", 1)[1].strip()
+    return default
+managed = (
+    "ht_capab=", "vht_oper_chwidth=", "vht_oper_centr_freq_seg0_idx=",
+    "vht_oper_centr_freq_seg1_idx=", "he_oper_chwidth=",
+    "he_oper_centr_freq_seg0_idx=", "he_oper_centr_freq_seg1_idx=",
+)
+out = [line for line in lines if not line.startswith(managed)]
+hw_mode = val("hw_mode")
+try:
+    channel = int(val("channel", "0"))
+except ValueError:
+    channel = 0
+width = -1
+try:
+    con = sqlite3.connect("file:/opt/roceos/data/roceos.db?mode=ro", uri=True, timeout=2)
+    row = con.execute(
+        "SELECT channel_width FROM wi_fi_ap_configs WHERE interface=? ORDER BY id DESC LIMIT 1",
+        (val("interface", "wlan0"),),
+    ).fetchone()
+    if row and row[0] is not None:
+        width = int(row[0])
+except Exception:
+    width = -1
+# Web 的 0 表示自动：5GHz 自动按 80MHz，2.4GHz 自动按 20MHz
+if width == 0:
+    width = 80 if hw_mode == "a" else 20
+if width not in (20, 40, 80):
+    width = 20
+
+def ht40_flag_5g(ch):
+    # 5GHz 20/40/80 的主信道配对：149/157 用 HT40+，153/161 用 HT40-
+    if 36 <= ch <= 161 and ch != 165:
+        return "HT40+" if ((ch // 4) % 2 == 1) else "HT40-"
+    return None
+
+def center_40(ch):
+    if hw_mode == "a":
+        flag = ht40_flag_5g(ch)
+        if not flag:
+            return None
+        return ch + 2 if flag == "HT40+" else ch - 2
+    # 2.4GHz：1-9 向上配，10-13 向下配
+    if 1 <= ch <= 9:
+        return ch + 2
+    if 10 <= ch <= 13:
+        return ch - 2
+    return None
+
+def center_80(ch):
+    if ch in (149, 153, 157, 161):
+        return 155
+    if 36 <= ch <= 48:
+        return 42
+    if 52 <= ch <= 64:
+        return 58
+    if 100 <= ch <= 112:
+        return 106
+    if 116 <= ch <= 128:
+        return 122
+    if 132 <= ch <= 144:
+        return 138
+    return None
+
+def ht40_flag_24(ch):
+    if 1 <= ch <= 9:
+        return "HT40+"
+    if 10 <= ch <= 13:
+        return "HT40-"
+    return None
+
+lines_out = []
+if width == 80 and hw_mode == "a":
+    c80 = center_80(channel)
+    if c80 is not None:
+        flag = ht40_flag_5g(channel) or "HT40+"
+        lines_out = [
+            "ht_capab=[%s][SHORT-GI-20][SHORT-GI-40]" % flag,
+            "vht_oper_chwidth=1",
+            "vht_oper_centr_freq_seg0_idx=%d" % c80,
+            "he_oper_chwidth=1",
+            "he_oper_centr_freq_seg0_idx=%d" % c80,
+        ]
+    else:
+        width = 20
+
+if not lines_out and width == 40:
+    c40 = center_40(channel)
+    if c40 is not None:
+        if hw_mode == "a":
+            flag = ht40_flag_5g(channel)
+            lines_out = [
+                "ht_capab=[%s][SHORT-GI-20][SHORT-GI-40]" % flag,
+                "vht_oper_chwidth=0",
+                "vht_oper_centr_freq_seg0_idx=%d" % c40,
+                "he_oper_chwidth=0",
+                "he_oper_centr_freq_seg0_idx=%d" % c40,
+            ]
+        else:
+            flag = ht40_flag_24(channel)
+            if flag:
+                lines_out = [
+                    "ht_capab=[%s][SHORT-GI-20][SHORT-GI-40]" % flag,
+                ]
+    else:
+        width = 20
+
+if not lines_out and width == 20:
+    if hw_mode == "a" and channel > 0:
+        lines_out = [
+            "ht_capab=[SHORT-GI-20]",
+            "vht_oper_chwidth=0",
+            "vht_oper_centr_freq_seg0_idx=%d" % channel,
+            "he_oper_chwidth=0",
+            "he_oper_centr_freq_seg0_idx=%d" % channel,
+        ]
+    elif hw_mode == "g" and channel > 0:
+        lines_out = ["ht_capab=[SHORT-GI-20]"]
+
+out.extend(lines_out)
+open(path, "w", encoding="utf-8").write("\n".join(out) + "\n")
+PY
+}
+fix_ap_width
+fix_capabilities() {
+  [ -f "$CONF" ] || return 0
+  python3 - "$CONF" "${target:-}" <<'PY' 2>/dev/null || true
+import os
+import re
+import subprocess
+import sys
+
+path = sys.argv[1]
+lines = open(path, "r", encoding="utf-8", errors="ignore").read().splitlines()
+def val(key, default=""):
+    for line in lines:
+        if line.startswith(key + "="):
+            return line.split("=", 1)[1].strip()
+    return default
+
+hw_mode = val("hw_mode")
+old_ht = val("ht_capab")
+ht40 = ""
+for flag in ("HT40+", "HT40-"):
+    if flag in old_ht:
+        ht40 = flag
+        break
+
+phy = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] else "phy0"
+link = "/sys/class/net/wlan0/phy80211"
+if os.path.exists(link):
+    phy = os.path.basename(os.path.realpath(link))
+try:
+    info = subprocess.check_output(["iw", "phy", phy, "info"], stderr=subprocess.DEVNULL, text=True, timeout=3)
+except Exception:
+    sys.exit(0)
+
+# 按 OpenWrt mac80211.sh 的算法，直接从 iw phy 能力位生成完整 ht_capab / vht_capab，
+# 不再保留 roceos 裁剪后的精简值。
+ht_mask = 0
+for m in re.finditer(r"^\s*Capabilities:\s+0x([0-9a-fA-F]+)", info, re.M):
+    ht_mask |= int(m.group(1), 16)
+
+if ht_mask:
+    ht_parts = []
+    if ht40:
+        ht_parts.append("[%s]" % ht40)
+    if ht_mask & 0x1:
+        ht_parts.append("[LDPC]")
+    if ht_mask & 0x20:
+        ht_parts.append("[SHORT-GI-20]")
+    if ht_mask & 0x40:
+        ht_parts.append("[SHORT-GI-40]")
+    if ht_mask & 0x80:
+        ht_parts.append("[TX-STBC]")
+    rx_stbc = (ht_mask >> 8) & 0x3
+    if rx_stbc >= 3:
+        ht_parts.append("[RX-STBC123]")
+    elif rx_stbc == 2:
+        ht_parts.append("[RX-STBC12]")
+    elif rx_stbc == 1:
+        ht_parts.append("[RX-STBC1]")
+    if ht_mask & 0x800:
+        ht_parts.append("[MAX-AMSDU-7935]")
+    if ht_mask & 0x1000:
+        ht_parts.append("[DSSS_CCK-40]")
+    ht_capab = "".join(ht_parts)
+else:
+    ht_capab = old_ht
+
+m = re.search(r"VHT Capabilities \(0x([0-9a-fA-F]+)\)", info)
+vht_cap = int(m.group(1), 16) if m else 0
+vht_parts = []
+if vht_cap:
+    if vht_cap & 0x10:
+        vht_parts.append("[RXLDPC]")
+    if vht_cap & 0x20:
+        vht_parts.append("[SHORT-GI-80]")
+    if vht_cap & 0x80:
+        vht_parts.append("[TX-STBC-2BY1]")
+    if vht_cap & 0x800:
+        vht_parts.append("[SU-BEAMFORMER]")
+    if vht_cap & 0x1000:
+        vht_parts.append("[SU-BEAMFORMEE]")
+    if vht_cap & 0x80000:
+        vht_parts.append("[MU-BEAMFORMER]")
+    if vht_cap & 0x100000:
+        vht_parts.append("[MU-BEAMFORMEE]")
+    if vht_cap & 0x200000:
+        vht_parts.append("[VHT-TXOP-PS]")
+    if vht_cap & 0x400000:
+        vht_parts.append("[HTC-VHT]")
+    if vht_cap & 0x10000000:
+        vht_parts.append("[RX-ANTENNA-PATTERN]")
+    if vht_cap & 0x20000000:
+        vht_parts.append("[TX-ANTENNA-PATTERN]")
+    rx_stbc = (vht_cap >> 8) & 0x7
+    if rx_stbc >= 4:
+        vht_parts.append("[RX-STBC-1234]")
+    elif rx_stbc == 3:
+        vht_parts.append("[RX-STBC-123]")
+    elif rx_stbc == 2:
+        vht_parts.append("[RX-STBC-12]")
+    elif rx_stbc == 1:
+        vht_parts.append("[RX-STBC-1]")
+    if vht_cap & 0x800:
+        ant = min(((vht_cap >> 16) & 0x3) + 1, 4)
+        if ant > 1:
+            vht_parts.append("[SOUNDING-DIMENSION-%d]" % ant)
+    if vht_cap & 0x1000:
+        ant = min(((vht_cap >> 13) & 0x3) + 1, 4)
+        if ant > 1:
+            vht_parts.append("[BF-ANTENNA-%d]" % ant)
+    mpdu = vht_cap & 0x3
+    if mpdu >= 2:
+        vht_parts.append("[MAX-MPDU-11454]")
+    elif mpdu >= 1:
+        vht_parts.append("[MAX-MPDU-7991]")
+    vht_parts.append("[MAX-A-MPDU-LEN-EXP%d]" % ((vht_cap >> 23) & 0x7))
+    link_adapt = (vht_cap >> 26) & 0x3
+    if link_adapt in (2, 3):
+        vht_parts.append("[VHT-LINK-ADAPT-%d]" % link_adapt)
+vht_capab = "".join(vht_parts)
+
+managed = ("ht_capab=", "vht_capab=")
+out = [line for line in lines if not line.startswith(managed)]
+if ht_capab and hw_mode in ("a", "g"):
+    out.append("ht_capab=" + ht_capab)
+if hw_mode == "a" and (val("ieee80211ac") == "1" or val("ieee80211ax") == "1") and vht_capab:
+    out.append("vht_capab=" + vht_capab)
+open(path, "w", encoding="utf-8").write("\n".join(out) + "\n")
+PY
+}
+fix_capabilities
+fix_he_params() {
+  [ -f "$CONF" ] || return 0
+  python3 - "$CONF" <<'PY' 2>/dev/null || true
+import os
+import sys
+
+path = sys.argv[1]
+lines = open(path, "r", encoding="utf-8", errors="ignore").read().splitlines()
+def val(key, default=""):
+    for line in lines:
+        if line.startswith(key + "="):
+            return line.split("=", 1)[1].strip()
+    return default
+
+# roceos 的 hostapd 模板只给了 ieee80211ax/两个 SU beamform 开关；
+# ath11k AP 已确认支持 SU/MU Beamformer，这里按 OpenWrt mac80211.sh 补齐
+# 2.4GHz/5GHz HE 运行参数和 MU EDCA，否则 AX 下客户端会周期性掉线重关联。
+# 频宽由 fix_ap_width 按 5GHz 20/40/80MHz、2.4GHz 20/40MHz 分别写入。
+# iNextOS 的 Debian hostapd 没有 OpenWrt 的 random BSS color 补丁，
+# he_bss_color 必须是 1..63；直接写 128 会被 nl80211 以 ERANGE 拒绝，
+# 导致 5GHz AX 启动时 Failed to set beacon parameters。
+hw_mode = val("hw_mode")
+if val("ieee80211ax") != "1" or hw_mode not in ("a", "g"):
+    sys.exit(0)
+
+bss_color = os.urandom(1)[0] % 63 + 1
+managed = (
+    "he_su_beamformer=", "he_su_beamformee=", "he_mu_beamformer=",
+    "he_twt_required=", "he_bss_color=", "he_spr_sr_control=",
+    "he_default_pe_duration=", "he_rts_threshold=", "ieee80211h=",
+    "uapsd_advertisement_enabled=", "he_mu_edca_qos_info_param_count=",
+    "he_mu_edca_qos_info_q_ack=", "he_mu_edca_qos_info_queue_request=",
+    "he_mu_edca_qos_info_txop_request=", "he_mu_edca_ac_be_",
+    "he_mu_edca_ac_bk_", "he_mu_edca_ac_vi_", "he_mu_edca_ac_vo_",
+)
+out = [line for line in lines if not line.startswith(managed)]
+out += [
+    "he_su_beamformer=1",
+    "he_su_beamformee=1",
+    "he_mu_beamformer=1",
+    "he_twt_required=0",
+    "he_bss_color=%d" % bss_color,
+    "he_spr_sr_control=3",
+    "he_default_pe_duration=4",
+    "he_rts_threshold=1023",
+]
+# ieee80211h 是 5GHz 的频谱管理/DFS 选项，2.4GHz 不写
+if hw_mode == "a":
+    out.append("ieee80211h=1")
+out += [
+    "uapsd_advertisement_enabled=1",
+    "he_mu_edca_qos_info_param_count=0",
+    "he_mu_edca_qos_info_q_ack=0",
+    "he_mu_edca_qos_info_queue_request=0",
+    "he_mu_edca_qos_info_txop_request=0",
+    "he_mu_edca_ac_be_aifsn=8",
+    "he_mu_edca_ac_be_aci=0",
+    "he_mu_edca_ac_be_ecwmin=9",
+    "he_mu_edca_ac_be_ecwmax=10",
+    "he_mu_edca_ac_be_timer=255",
+    "he_mu_edca_ac_bk_aifsn=15",
+    "he_mu_edca_ac_bk_aci=1",
+    "he_mu_edca_ac_bk_ecwmin=9",
+    "he_mu_edca_ac_bk_ecwmax=10",
+    "he_mu_edca_ac_bk_timer=255",
+    "he_mu_edca_ac_vi_ecwmin=5",
+    "he_mu_edca_ac_vi_ecwmax=7",
+    "he_mu_edca_ac_vi_aifsn=5",
+    "he_mu_edca_ac_vi_aci=2",
+    "he_mu_edca_ac_vi_timer=255",
+    "he_mu_edca_ac_vo_aifsn=5",
+    "he_mu_edca_ac_vo_aci=3",
+    "he_mu_edca_ac_vo_ecwmin=5",
+    "he_mu_edca_ac_vo_ecwmax=7",
+    "he_mu_edca_ac_vo_timer=255",
+]
+open(path, "w", encoding="utf-8").write("\n".join(out) + "\n")
+PY
+}
+fix_he_params
+exec "$REAL" "$@"
