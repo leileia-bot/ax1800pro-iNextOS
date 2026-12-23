@@ -118,7 +118,9 @@ jobs:
           echo "=== modules ==="
           NKO=$(find stage/modules -name '*.ko' | wc -l)
           echo "module count: $NKO"
-          [ "$NKO" -ge 100 ] || { echo "ERROR: 主线构建产物模块过少 ($NKO)"; exit 1; }
+          # 精简内核把板级驱动编为内建（=y），只有少量 .ko；要求至少存在内建符号表或模块
+          [ "$NKO" -ge 1 ] || [ -s stage/modules/modules.builtin ] || { echo "ERROR: 主线构建产物既无模块也无 modules.builtin"; exit 1; }
+          test -s stage/modules/modules.builtin || { echo "ERROR: modules.builtin 缺失"; exit 1; }
           echo "=== firmware files ==="
           find stage/firmware -maxdepth 4 -type f | sed 's#stage/firmware/##' | sort | head -40
           test -s stage/firmware/ath11k/IPQ6018/hw1.0/board-2.bin
