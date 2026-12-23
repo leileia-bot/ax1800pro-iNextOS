@@ -27,7 +27,7 @@ for p in "$REPO"/patches/generic/*.patch; do
   patch -p1 --forward --batch --no-backup-if-mismatch < "$p"
   generic_count=$((generic_count + 1))
 done
-[ "$generic_count" -eq 19 ] || { echo "ERROR: expected 19 generic patches, got $generic_count"; exit 1; }
+[ "$generic_count" -eq 20 ] || { echo "ERROR: expected 20 generic patches, got $generic_count"; exit 1; }
 
 echo "=== applying qualcommax patches ==="
 qc_count=0
@@ -37,6 +37,7 @@ for p in "$REPO"/patches/qualcommax/*.patch; do
 done
 [ "$qc_count" -eq 134 ] || { echo "ERROR: expected 134 qualcommax patches, got $qc_count"; exit 1; }
 echo "applied backport=$backport_count generic=$generic_count qualcommax=$qc_count"
+grep -q '"qcom,ath11k-fw-memory-mode"' drivers/net/wireless/ath/ath11k/core.c || { echo "ERROR: ath11k FW memory mode DT patch missing"; exit 1; }
 
 echo "=== overlaying qualcommax board files and RE-SS-01 DTS ==="
 cp -a "$REPO/files/kernel/." .

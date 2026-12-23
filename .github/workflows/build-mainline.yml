@@ -115,6 +115,7 @@ jobs:
           done
           grep -q '^# CONFIG_DEBUG_INFO_REDUCED is not set$' "$KC" || { echo "ERROR: DEBUG_INFO_REDUCED 不应开启"; exit 1; }
           grep -q '^CONFIG_CMDLINE="root=/dev/mmcblk0p28 rootfstype=ext4 rootwait rw console=ttyMSM0,115200n8"$' "$KC" || { echo "ERROR: kernel cmdline wrong"; exit 1; }
+          grep -q '"qcom,ath11k-fw-memory-mode"' linux/drivers/net/wireless/ath/ath11k/core.c || { echo "ERROR: ath11k FW memory mode DT patch missing"; exit 1; }
           echo "=== modules ==="
           NKO=$(find stage/modules -name '*.ko' | wc -l)
           echo "module count: $NKO"
