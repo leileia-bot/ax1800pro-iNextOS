@@ -61,10 +61,29 @@ grep -A4 'swport4: port@4 {' arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dts | gre
 grep -A4 'swport5: port@5 {' arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dts | grep -q 'label = "wan";'
 
 echo "=== configuring mainline kernel ==="
-# Seed from the audited lean base config (OpenWrt generic+qualcommax defaults trimmed for mainline)
-# instead of arm64 defconfig, which pulls in hundreds of unrelated built-in drivers and makes Image too large.
-cp "$REPO/kernel.base.config" .config
-scripts/kconfig/merge_config.sh -m -O . .config "$REPO/kernel.config" >/dev/null
+# 以 arm64 defconfig 为完整基线，关闭其他非高通 arm64 平台（kernel.unsupported.config），
+# 合并 kernel.config 后把剩余驱动/功能全部编入内核（=y）；
+# 仅 WiFi 栈（qcom_q6v5_wcss_sec / ath11k / ath11k_ahb）保持模块，确保 rootfs 挂载后再加载固件。
+make ARCH=arm64 defconfig >/dev/null
+scripts/kconfig/merge_config.sh -m -O . .config "$REPO/kernel.unsupported.config" "$REPO/kernel.config" >/dev/null
+make ARCH=arm64 olddefconfig >/dev/null
+python3 - <<'PY'
+from pathlib import Path
+keep_modules = {
+    'CONFIG_QCOM_Q6V5_WCSS_SEC',
+    'CONFIG_ATH11K',
+    'CONFIG_ATH11K_AHB',
+    'CONFIG_ATH11K_PCI',
+}
+out = []
+for line in Path('.config').read_text().splitlines():
+    if line.endswith('=m') and not line.startswith('#'):
+        sym = line.split('=', 1)[0]
+        if sym not in keep_modules:
+            line = sym + '=y'
+    out.append(line)
+Path('.config').write_text('\n'.join(out) + '\n')
+PY
 make ARCH=arm64 olddefconfig >/dev/null
 
 need_y=(
@@ -96,6 +115,11 @@ need_y=(
   CONFIG_NET_CLS_BPF CONFIG_USB_DWC3_QCOM CONFIG_USB_DWC3 CONFIG_USB_XHCI_PLATFORM
   CONFIG_USB_STORAGE CONFIG_USB_UAS CONFIG_EXFAT_FS CONFIG_VFAT_FS CONFIG_NTFS3_FS
   CONFIG_PCIE_QCOM CONFIG_PHY_QCOM_QUSB2 CONFIG_PHY_QCOM_PCIE2
+  CONFIG_TCP_CONG_BBR CONFIG_NET_SCH_FQ CONFIG_IPV6_MULTIPLE_TABLES CONFIG_NETKIT
+  CONFIG_NET_KEY CONFIG_XFRM_USER CONFIG_XFRM_INTERFACE
+  CONFIG_INET_AH CONFIG_INET_ESP CONFIG_INET_IPCOMP CONFIG_INET6_AH CONFIG_INET6_ESP CONFIG_INET6_IPCOMP
+  CONFIG_BLK_CGROUP CONFIG_BLK_DEV_THROTTLING CONFIG_DMABUF_HEAPS CONFIG_DMABUF_HEAPS_SYSTEM
+  CONFIG_NFS_FS CONFIG_NFSD CONFIG_NFSD_V4 CONFIG_SUNRPC_GSS
 )
 missing=()
 for opt in "${need_y[@]}"; do
