@@ -10,7 +10,7 @@
 
 | 项目 | edge 旧版 | 本仓库 mainline 测试版 |
 |---|---|---|
-| 内核源码/构建 | OpenWrt master `qualcommax` 内核构建系统 | kernel.org 主线 Linux `6.18.70`，arm64 defconfig 完整基线 + `kernel.unsupported.config`（关闭非高通平台）+ `kernel.config`（全功能内建） |
+| 内核源码/构建 | OpenWrt master `qualcommax` 内核构建系统 | kernel.org 主线 Linux `6.18.70`，arm64 defconfig 完整基线 + `kernel.unsupported.config`（关闭非高通平台）+ `kernel.trim.config`（按 iNextOS 需求裁剪无硬件/无用子系统）+ `kernel.config`（功能内建） |
 | 板级适配来源 | OpenWrt target 自带 | 仓库内固化：OpenWrt qualcommax 板级补丁 134 个 + generic pending 830 系列 5 个 + `files/kernel` 驱动文件 + `files/dts/ipq6000-re-ss-01.dts` |
 | iNextOS 用户态 | Debian 13 trixie 原始 rootfs | **相同**，原样保留完整 rootfs（含 DaeStudio、hostapd 包装、网络/存储脚本 overlay） |
 | OpenWrt 依赖 | 需要下载并编译 OpenWrt | **不需要 OpenWrt 构建系统**；OpenWrt 仅作为驱动补丁来源（静态固化） |
@@ -26,7 +26,7 @@
    - 跳过 `0911`（cmdline replacement，不需要）、`0955/0956`（qca-etype/qca8k，亚瑟不需要）。
 3. 覆盖 `files/kernel/`（OpenWrt qualcommax target files：QCA EDMA、PPE、PCS uniphy、IPQ6018 DTSI 等）。
 4. 放入 `files/dts/ipq6000-re-ss-01.dts`（物理端口标签已修正：port@2=`lan3`、port@4=`lan1`，即物理 LAN1=`lan1`、LAN2=`lan2`、LAN3=`lan3`、WAN=`wan`）。
-5. 以 arm64 `defconfig` 为完整基线，用 `kernel.unsupported.config` 关闭 AX1800 Pro（IPQ6018）不支持的其他 arm64 SoC 平台（ARCH_ACTIONS、ARCH_BCM2835、ARCH_MEDIATEK、ARCH_ROCKCHIP 等 51 项，仅保留 `ARCH_QCOM`），再合并 `kernel.config`（BBR、IPv6 多路由表、netkit、IPSec/XFRM、cgroup io、dma-buf heap、NFS server、systemd/Debian 用户态、BTF/eBPF、USB/存储、板载外设、QRTR、Netfilter/NAT/iptables 等），并把剩余所有模块转为内建（=y）；**仅 ath11k / ath11k_ahb / ath11k_pci / qcom_q6v5_wcss_sec 保持模块（=m）**，避免内建驱动在 rootfs 挂载前请求 `/lib/firmware/IPQ6018/q6_fw.mdt` 返回 `-2/-110` 并拖慢启动约 4 分钟。p16 内核槽为 64MiB，FIT 不再按 12MiB 精简，工作流上限 64MiB。
+5. 以 arm64 `defconfig` 为完整基线，用 `kernel.unsupported.config` 关闭 AX1800 Pro（IPQ6018）不支持的其他 arm64 SoC 平台（ARCH_ACTIONS、ARCH_BCM2835、ARCH_MEDIATEK、ARCH_ROCKCHIP 等 51 项，仅保留 `ARCH_QCOM`），再用 `kernel.trim.config` 关闭亚瑟无硬件或 iNextOS 不用的子系统（DRM/FB/显示、SOUND/SND 音频、MEDIA 摄像头/DVB、BT、CAN、NFC、IIO、STAGING、VFIO/KVM/VIRTIO、MTD、SPI、ATA、NVMe、SCSI 低级驱动、HID、非高通以太网/无线厂商驱动等），再合并 `kernel.config`（BBR、IPv6 多路由表、netkit、IPSec/XFRM、cgroup io、dma-buf heap、NFS server、WireGuard、PPP/PPPoE、XFS/F2FS/CIFS、systemd/Debian 用户态、BTF/eBPF、USB/存储、板载外设、QRTR、Netfilter/NAT/iptables 等），并把剩余所有模块转为内建（=y）；**仅 ath11k / ath11k_ahb / ath11k_pci / qcom_q6v5_wcss_sec 保持模块（=m）**，避免内建驱动在 rootfs 挂载前请求 `/lib/firmware/IPQ6018/q6_fw.mdt` 返回 `-2/-110` 并拖慢启动约 4 分钟。p16 内核槽为 64MiB，FIT 不再按 12MiB 精简，工作流上限 64MiB。
 6. 编译 `Image`、`ipq6000-re-ss-01.dtb` 与模块；用仓库内 IPQ6018 `hw1.0` 固件与 `board-2.bin`（来自 `board-jdcloud_re-ss-01.ipq6018`）打包 FIT。
 
 ## 仓库结构
@@ -37,7 +37,7 @@
 - `files/rootfs/`：iNextOS rootfs overlay（网络/无线/SSH/USB/LED/下载分区/DaeStudio 等）。
 - `files/kernel/`、`files/dts/`、`files/firmware/`：主线内核板级驱动、亚瑟 DTS、ath11k 固件与 board 数据；无线固件固定为在亚瑟 secure PIL 上实测可用的 `WLAN.HK.2.5.0.1-03982`（`2.7.0.1-02409 evalQ` 会在本机启动时 fatal error），构建时做哈希强校验。
 - `patches/qualcommax/`、`patches/generic/`：固化的驱动补丁集。
-- `kernel.config`：主线内核配置片段（全功能内建）；`kernel.unsupported.config`：关闭非高通 arm64 平台。
+- `kernel.config`：主线内核配置片段（全功能内建）；`kernel.unsupported.config`：关闭非高通 arm64 平台；`kernel.trim.config`：按 iNextOS 需求裁剪无用子系统。
 - `repartition/LAYOUT.txt`：容量自适应 GPT 布局说明。
 - `docs/wifi-fix-2.5.0.1.md`：主线 ath11k WiFi 故障修复记录与 2.5 固件验证结论。
 

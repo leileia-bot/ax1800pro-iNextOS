@@ -65,7 +65,7 @@ echo "=== configuring mainline kernel ==="
 # 合并 kernel.config 后把剩余驱动/功能全部编入内核（=y）；
 # 仅 WiFi 栈（qcom_q6v5_wcss_sec / ath11k / ath11k_ahb）保持模块，确保 rootfs 挂载后再加载固件。
 make ARCH=arm64 defconfig >/dev/null
-scripts/kconfig/merge_config.sh -m -O . .config "$REPO/kernel.unsupported.config" "$REPO/kernel.config" >/dev/null
+scripts/kconfig/merge_config.sh -m -O . .config "$REPO/kernel.unsupported.config" "$REPO/kernel.trim.config" "$REPO/kernel.config" >/dev/null
 make ARCH=arm64 olddefconfig >/dev/null
 python3 - <<'PY'
 from pathlib import Path
@@ -74,6 +74,7 @@ keep_modules = {
     'CONFIG_ATH11K',
     'CONFIG_ATH11K_AHB',
     'CONFIG_ATH11K_PCI',
+    'CONFIG_ATH_COMMON',
 }
 out = []
 for line in Path('.config').read_text().splitlines():
@@ -120,6 +121,7 @@ need_y=(
   CONFIG_INET_AH CONFIG_INET_ESP CONFIG_INET_IPCOMP CONFIG_INET6_AH CONFIG_INET6_ESP CONFIG_INET6_IPCOMP
   CONFIG_BLK_CGROUP CONFIG_BLK_DEV_THROTTLING CONFIG_DMABUF_HEAPS CONFIG_DMABUF_HEAPS_SYSTEM
   CONFIG_NFS_FS CONFIG_NFSD CONFIG_NFSD_V4 CONFIG_SUNRPC_GSS
+  CONFIG_WIREGUARD CONFIG_PPP CONFIG_PPPOE CONFIG_XFS_FS CONFIG_F2FS_FS CONFIG_CIFS
 )
 missing=()
 for opt in "${need_y[@]}"; do
