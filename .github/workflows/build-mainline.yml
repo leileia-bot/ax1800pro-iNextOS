@@ -44,11 +44,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/resolve-inext-source.py
-          {
-            echo "### 本次构建源"
-            echo "- 内核: 主线 Linux \`${KERNEL_VERSION}\` + OpenWrt qualcommax 补丁集（不依赖 OpenWrt 构建系统）"
-            echo "- iNextOS: \`${INEXT_VERSION}\` (${INEXT_FILENAME})"
-          } >> "$GITHUB_STEP_SUMMARY"
+          grep -E '^INEXT_(VERSION|FILENAME|FILE_SIZE|CACHE_KEY)=' "$GITHUB_ENV" | tail -4
 
       - name: Download mainline Linux
         run: |
@@ -75,6 +71,11 @@ jobs:
           bash scripts/prepare-mainline-kernel.sh "$PWD/linux"
           grep -q '^CONFIG_LOCALVERSION=""$' linux/.config
           echo "mainline kernel prepared"
+          {
+            echo "### 本次构建源"
+            echo "- 内核: 主线 Linux \`${KERNEL_VERSION}\` + OpenWrt qualcommax 134+5 补丁集（不依赖 OpenWrt 构建系统）"
+            echo "- iNextOS: \`${INEXT_VERSION}\` (${INEXT_FILENAME})"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build mainline kernel, modules and DTB
         run: |
