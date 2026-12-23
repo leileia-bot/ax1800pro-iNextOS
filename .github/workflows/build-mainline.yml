@@ -181,6 +181,12 @@ jobs:
           echo "kernel.itb bytes=$K"
           [ "$K" -lt 12582912 ] || { echo "内核 FIT 超过 12M 槽，需要裁剪/开启更强压缩"; exit 1; }
 
+      - name: Free disk space after kernel build
+        if: always()
+        run: |
+          rm -rf linux stage/modules_install /tmp/linux.tar.xz /tmp/mainline-build.log /tmp/mainline-modinstall.log
+          df -h /
+
       - name: Restore iNextOS image cache
         id: inext-cache
         uses: actions/cache/restore@v4

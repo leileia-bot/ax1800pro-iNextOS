@@ -18,7 +18,7 @@ for p in "$REPO"/patches/backport/*.patch; do
   patch -p1 --forward --batch --no-backup-if-mismatch < "$p" >/dev/null
   backport_count=$((backport_count + 1))
 done
-[ "$backport_count" -eq 5 ] || { echo "ERROR: expected 5 backport patches, got $backport_count"; exit 1; }
+[ "$backport_count" -eq 7 ] || { echo "ERROR: expected 7 backport patches, got $backport_count"; exit 1; }
 
 echo "=== applying generic pending-6.18 patches (bridge/DSA + PCS/phylink + WCSS secure PIL) ==="
 generic_count=0
