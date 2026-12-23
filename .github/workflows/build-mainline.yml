@@ -428,6 +428,12 @@ jobs:
           test -f "$MNT/lib/firmware/IPQ6018/q6_fw.mdt" || { echo "ERROR: missing flat ath11k q6_fw.mdt"; exit 1; }
           test -f "$MNT/lib/firmware/IPQ6018/m3_fw.mdt" || { echo "ERROR: missing flat ath11k m3_fw.mdt"; exit 1; }
           test -f "$MNT/lib/firmware/IPQ6018/board-2.bin" || { echo "ERROR: missing flat ath11k board-2.bin"; exit 1; }
+          # IPQ6018 主线 secure PIL 实测：2.5.0.1-03982 可正常冷启；
+          # 2.7.0.1-02409 (evalQ) 在本机启动阶段 fatal error，禁止回退到该版本。
+          for fwdir in "$MNT/lib/firmware/ath11k/IPQ6018/hw1.0" "$MNT/lib/firmware/IPQ6018"; do
+            test "$(sudo sha256sum "$fwdir/q6_fw.b03" | awk '{print $1}')" = "ecb4df2f80d83562e409dc07ff6f9222d82ddde7858919e5e9d02c45a5a6c9e8" || { echo "ERROR: WiFi q6 firmware is not verified 2.5.0.1-03982 in $fwdir"; exit 1; }
+            test "$(sudo sha256sum "$fwdir/m3_fw.b02" | awk '{print $1}')" = "34f31309c99d4a9068f4e632fdfc83eebe21544b1bd6d69b8667fe6619d57884" || { echo "ERROR: WiFi m3 firmware is not verified 2.5.0.1-03982 in $fwdir"; exit 1; }
+          done
           test -x "$MNT/usr/local/sbin/inextos-ax1800-wifi" || { echo "ERROR: missing wifi init script"; exit 1; }
           test -x "$MNT/usr/local/sbin/inextos-ax1800-hostapd" || { echo "ERROR: missing hostapd band/HE wrapper"; exit 1; }
           test -x "$MNT/usr/sbin/hostapd.real" || { echo "ERROR: missing native Debian hostapd binary"; exit 1; }

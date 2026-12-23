@@ -35,7 +35,7 @@
 - `scripts/prepare-mainline-kernel.sh`：主线源码补丁、板级文件叠加、配置与强校验。
 - `scripts/resolve-inext-source.py`、`extract-rootfs.py`、`install-to-emmc.sh`、`cleanup-github.sh`：复用旧版 iNextOS rootfs 解析与安装/清理脚本。
 - `files/rootfs/`：iNextOS rootfs overlay（网络/无线/SSH/USB/LED/下载分区/DaeStudio 等）。
-- `files/kernel/`、`files/dts/`、`files/firmware/`：主线内核板级驱动、亚瑟 DTS、ath11k 固件与 board 数据。
+- `files/kernel/`、`files/dts/`、`files/firmware/`：主线内核板级驱动、亚瑟 DTS、ath11k 固件与 board 数据；无线固件固定为在亚瑟 secure PIL 上实测可用的 `WLAN.HK.2.5.0.1-03982`（`2.7.0.1-02409 evalQ` 会在本机启动时 fatal error），构建时做哈希强校验。
 - `patches/qualcommax/`、`patches/generic/`：固化的驱动补丁集。
 - `kernel.config`：主线内核配置片段。
 - `repartition/LAYOUT.txt`：容量自适应 GPT 布局说明。
