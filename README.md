@@ -40,9 +40,9 @@
 - `kernel.config`：主线内核配置片段。
 - `repartition/LAYOUT.txt`：容量自适应 GPT 布局说明。
 
-## 安装与已知事项
+## 刷机与已知事项
 
-- 安装流程、分区布局（p16 内核槽 / p27 下载分区 / p28 rootfs）、默认管理地址 `http://192.168.1.1`、SSH `root/root` 均与 edge 版一致。
+- 本仓库只负责编译并发布主线内核测试版资产（内核、rootfs、模块包），不维护独立刷机流程。统一刷机入口、GPT 分区和过渡固件安装步骤见 **[ax1800pro-transition 统一刷机流程](https://github.com/leileia-bot/ax1800pro-transition#统一刷机流程)**。
+- 分区布局（p16 内核槽 / p27 下载分区 / p28 rootfs）、默认管理地址 `http://192.168.1.1`、SSH 账号与 edge 版一致。
 - 内核 FIT 必须小于 12MiB（p16 槽限制），工作流会强制检查。
-- 已有同版本 rootfs 的设备只需单刷 p16 内核并更新模块：下载 `inextos-kernel.itb` 与 `inextos-modules-6.18.70.tar.gz`，校验后在路由器上执行 `dd if=inextos-kernel.itb of=/dev/mmcblk0p16 bs=4M conv=fsync`、`tar -xzf inextos-modules-6.18.70.tar.gz -C /`、`depmod -a 6.18.70` 后重启。
-- 这是主线内核实机首次启动测试版；若串口日志显示缺驱动或网络/WiFi 异常，请保留串口日志继续迭代。
+- 这是主线内核实机测试版；若串口日志显示缺驱动或网络/WiFi 异常，请保留串口日志继续迭代。
