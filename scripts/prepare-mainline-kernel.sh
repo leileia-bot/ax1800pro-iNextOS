@@ -11,14 +11,23 @@ KC="$KERNEL_DIR/.config"
 
 cd "$KERNEL_DIR"
 
-echo "=== applying generic 830 (wcss secure PIL) patches ==="
+echo "=== applying generic backport patches (bitfield/dev_fill_forward_path/DSA TC policer API) ==="
+backport_count=0
+for p in "$REPO"/patches/backport/*.patch; do
+  echo "  $(basename "$p")"
+  patch -p1 --forward --batch --no-backup-if-mismatch < "$p" >/dev/null
+  backport_count=$((backport_count + 1))
+done
+[ "$backport_count" -eq 5 ] || { echo "ERROR: expected 5 backport patches, got $backport_count"; exit 1; }
+
+echo "=== applying generic pending-6.18 patches (bridge/DSA + PCS/phylink + WCSS secure PIL) ==="
 generic_count=0
-for p in "$REPO"/patches/generic/830-*.patch; do
+for p in "$REPO"/patches/generic/*.patch; do
   echo "  $(basename "$p")"
   patch -p1 --forward --batch --no-backup-if-mismatch < "$p"
   generic_count=$((generic_count + 1))
 done
-[ "$generic_count" -eq 5 ] || { echo "ERROR: expected 5 generic 830 patches, got $generic_count"; exit 1; }
+[ "$generic_count" -eq 19 ] || { echo "ERROR: expected 19 generic patches, got $generic_count"; exit 1; }
 
 echo "=== applying qualcommax patches ==="
 qc_count=0
@@ -27,7 +36,7 @@ for p in "$REPO"/patches/qualcommax/*.patch; do
   qc_count=$((qc_count + 1))
 done
 [ "$qc_count" -eq 134 ] || { echo "ERROR: expected 134 qualcommax patches, got $qc_count"; exit 1; }
-echo "applied generic=$generic_count qualcommax=$qc_count"
+echo "applied backport=$backport_count generic=$generic_count qualcommax=$qc_count"
 
 echo "=== overlaying qualcommax board files and RE-SS-01 DTS ==="
 cp -a "$REPO/files/kernel/." .
