@@ -40,6 +40,8 @@ fi
 echo "iw dev:"
 iw dev 2>&1 || true
 echo "firmware:"
-ls -l /lib/firmware/ath11k/IPQ6018/hw1.0/cal-ahb-c000000.wifi.bin \
-      /lib/firmware/IPQ6018/cal-ahb-c000000.wifi.bin 2>&1 || true
+ls -l /lib/firmware/ath11k/IPQ6018/hw1.0/q6_fw.mdt \
+      /lib/firmware/IPQ6018/q6_fw.mdt \
+      /lib/firmware/IPQ6018/m3_fw.mdt \
+      /lib/firmware/IPQ6018/board-2.bin 2>&1 || true
 echo "[$(date '+%F %T')] ===== inextos-ax1800-wifi end ====="

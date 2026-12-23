@@ -294,19 +294,22 @@ jobs:
           # 两种路径都补齐，并用 ipq-wifi 的 board-2.bin 覆盖旧位置，确保 WiFi 校准生效。
           NESTED="$MNT/lib/firmware/ath11k/IPQ6018/hw1.0"
           FLAT="$MNT/lib/firmware/IPQ6018"
-          if [ -d "$FLAT" ]; then
-            sudo mkdir -p "$NESTED"
-            for f in "$FLAT"/*; do
-              [ -e "$f" ] || continue
-              b=$(basename "$f")
-              [ "$b" = "board-2.bin" ] && continue
-              [ -e "$NESTED/$b" ] || sudo cp -a "$f" "$NESTED/$b"
-            done
-          fi
-          if [ -f "$NESTED/board-2.bin" ]; then
-            sudo mkdir -p "$FLAT"
-            sudo cp -f "$NESTED/board-2.bin" "$FLAT/board-2.bin"
-          fi
+          sudo mkdir -p "$FLAT" "$NESTED"
+          # 原 rootfs 若只有平铺固件，也补齐到嵌套目录。
+          for f in "$FLAT"/*; do
+            [ -e "$f" ] || continue
+            b=$(basename "$f")
+            [ "$b" = "board-2.bin" ] && continue
+            [ -e "$NESTED/$b" ] || sudo cp -a "$f" "$NESTED/$b"
+          done
+          # 主线 IPQ6018 WCSS/ath11k 从 /lib/firmware/IPQ6018/ 加载 q6_fw/m3_fw；
+          # 把仓库自带的嵌套固件同步一份到平铺目录，确保两条路径都有。
+          for f in "$NESTED"/*; do
+            [ -e "$f" ] || continue
+            sudo cp -f "$f" "$FLAT/$(basename "$f")"
+          done
+          test -f "$FLAT/q6_fw.mdt" || { echo "ERROR: missing flat q6_fw.mdt"; exit 1; }
+          test -f "$FLAT/m3_fw.mdt" || { echo "ERROR: missing flat m3_fw.mdt"; exit 1; }
 
           # overlay（不保留 runner 的 1001 UID，避免 /etc/systemd/system 等目录变成非 root 属主）
           sudo cp -a --no-preserve=ownership files/rootfs/. "$MNT/"
@@ -417,6 +420,9 @@ jobs:
           echo "modules.dep lines: $(sudo wc -l < "$MODDIR/modules.dep")"
           test -d "$MNT/lib/modules/${KERNEL_VERSION}"
           test -f "$MNT/lib/firmware/ath11k/IPQ6018/hw1.0/board-2.bin" || { echo "ERROR: missing ath11k board-2.bin"; find "$MNT/lib/firmware" -maxdepth 4 -type f | head -50; exit 1; }
+          test -f "$MNT/lib/firmware/IPQ6018/q6_fw.mdt" || { echo "ERROR: missing flat ath11k q6_fw.mdt"; exit 1; }
+          test -f "$MNT/lib/firmware/IPQ6018/m3_fw.mdt" || { echo "ERROR: missing flat ath11k m3_fw.mdt"; exit 1; }
+          test -f "$MNT/lib/firmware/IPQ6018/board-2.bin" || { echo "ERROR: missing flat ath11k board-2.bin"; exit 1; }
           test -x "$MNT/usr/local/sbin/inextos-ax1800-wifi" || { echo "ERROR: missing wifi init script"; exit 1; }
           test -x "$MNT/usr/local/sbin/inextos-ax1800-hostapd" || { echo "ERROR: missing hostapd band/HE wrapper"; exit 1; }
           test -x "$MNT/usr/sbin/hostapd.real" || { echo "ERROR: missing native Debian hostapd binary"; exit 1; }
