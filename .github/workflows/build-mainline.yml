@@ -80,13 +80,20 @@ jobs:
         run: |
           set -euo pipefail
           MAKE_ARGS="ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-"
-          make -C linux $MAKE_ARGS -j"$(nproc)" Image modules qcom/ipq6000-re-ss-01.dtb > /tmp/mainline-build.log 2>&1
+          if ! make -C linux $MAKE_ARGS -j"$(nproc)" Image modules qcom/ipq6000-re-ss-01.dtb > /tmp/mainline-build.log 2>&1; then
+            echo "ERROR: mainline kernel build failed"
+            tail -120 /tmp/mainline-build.log
+            exit 1
+          fi
           tail -30 /tmp/mainline-build.log
           IMAGE=linux/arch/arm64/boot/Image
           DTB=linux/arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dtb
           test -s "$IMAGE"; test -s "$DTB"
           mkdir -p stage/modules_install stage/modules stage/firmware
-          make -C linux $MAKE_ARGS INSTALL_MOD_PATH="$PWD/stage/modules_install" modules_install > /tmp/mainline-modinstall.log 2>&1
+          if ! make -C linux $MAKE_ARGS INSTALL_MOD_PATH="$PWD/stage/modules_install" modules_install > /tmp/mainline-modinstall.log 2>&1; then
+            tail -80 /tmp/mainline-modinstall.log
+            exit 1
+          fi
           MODROOT="stage/modules_install/lib/modules/${KERNEL_VERSION}"
           test -d "$MODROOT"
           cp -a "$MODROOT/." stage/modules/
