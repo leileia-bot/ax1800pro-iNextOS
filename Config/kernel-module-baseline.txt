@@ -1,0 +1,8 @@
+# 主线独立模块基准表（=m，产物 ko.list 双向精确对账）
+# 口径：一行一个 .ko 文件名；当前主线只允许 WiFi 栈与 PCI pwrseq 为独立模块。
+ath.ko
+ath11k.ko
+ath11k_ahb.ko
+ath11k_pci.ko
+pci-pwrctrl-pwrseq.ko
+qcom_q6v5_wcss_sec.ko

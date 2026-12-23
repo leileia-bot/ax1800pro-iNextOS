@@ -135,6 +135,14 @@ jobs:
           echo "=== modules-load ==="
           cat stage/modules-load.txt || true
 
+      - name: Verify kernel artifacts against baseline
+        run: |
+          set -euo pipefail
+          python3 scripts/verify-mainline-artifacts.py \
+            --config stage/kernel-config.txt \
+            --stage stage \
+            --baseline "$PWD/Config"
+
       - name: Build FIT kernel
         run: |
           set -e

@@ -27,12 +27,14 @@
 3. 覆盖 `files/kernel/`（OpenWrt qualcommax target files：QCA EDMA、PPE、PCS uniphy、IPQ6018 DTSI 等）。
 4. 放入 `files/dts/ipq6000-re-ss-01.dts`（物理端口标签已修正：port@2=`lan3`、port@4=`lan1`，即物理 LAN1=`lan1`、LAN2=`lan2`、LAN3=`lan3`、WAN=`wan`）。
 5. 以 arm64 `defconfig` 为完整基线，用 `kernel.unsupported.config` 关闭 AX1800 Pro（IPQ6018）不支持的其他 arm64 SoC 平台（ARCH_ACTIONS、ARCH_BCM2835、ARCH_MEDIATEK、ARCH_ROCKCHIP 等 51 项，仅保留 `ARCH_QCOM`），再用 `kernel.trim.config` 关闭亚瑟无硬件或 iNextOS 不用的子系统（DRM/FB/显示、SOUND/SND 音频、MEDIA 摄像头/DVB、BT、CAN、NFC、IIO、STAGING、VFIO/KVM/VIRTIO、MTD、SPI、ATA、NVMe、SCSI 低级驱动、HID、非高通以太网/无线厂商驱动等），再合并 `kernel.config`（BBR、IPv6 多路由表、netkit、IPSec/XFRM、cgroup io、dma-buf heap、NFS server、WireGuard、PPP/PPPoE、XFS/F2FS/CIFS、systemd/Debian 用户态、BTF/eBPF、USB/存储、板载外设、QRTR、Netfilter/NAT/iptables 等），并把剩余所有模块转为内建（=y）；**仅 ath11k / ath11k_ahb / ath11k_pci / qcom_q6v5_wcss_sec 保持模块（=m）**，避免内建驱动在 rootfs 挂载前请求 `/lib/firmware/IPQ6018/q6_fw.mdt` 返回 `-2/-110` 并拖慢启动约 4 分钟。p16 内核槽为 64MiB，FIT 不再按 12MiB 精简，工作流上限 64MiB。
-6. 编译 `Image`、`ipq6000-re-ss-01.dtb` 与模块；用仓库内 IPQ6018 `hw1.0` 固件与 `board-2.bin`（来自 `board-jdcloud_re-ss-01.ipq6018`）打包 FIT。
+6. 编译 `Image`、`ipq6000-re-ss-01.dtb` 与模块；编译后由 `scripts/verify-mainline-artifacts.py` 做三表强校验（配置功能契约、`modules.builtin` 内建清单、`.ko` 独立模块清单，与 `Config/` 基线不一致直接阻断）；再用仓库内 IPQ6018 `hw1.0` 固件与 `board-2.bin`（来自 `board-jdcloud_re-ss-01.ipq6018`）打包 FIT。
 
 ## 仓库结构
 
 - `.github/workflows/build-mainline.yml`：GitHub Actions 构建与发布（push main / 手动触发；保留“发一版清一版”清理流程）。
-- `scripts/prepare-mainline-kernel.sh`：主线源码补丁、板级文件叠加、配置与强校验。
+- `scripts/prepare-mainline-kernel.sh`：主线源码补丁、板级文件叠加、配置与强校验（配置阶段调用统一基线校验）。
+- `scripts/verify-mainline-artifacts.py`：移植自 IMWrt 三表强校验思路的主线阻断式校验（配置契约 + 内建模块 + 独立模块双向对账）。
+- `Config/`：主线强校验基线表：`kernel-config-baseline.txt`（必需/禁用配置契约）、`kernel-builtin-baseline.txt`（`modules.builtin` 实测基线）、`kernel-module-baseline.txt`（独立 `.ko` 基线）。
 - `scripts/resolve-inext-source.py`、`extract-rootfs.py`、`install-to-emmc.sh`、`cleanup-github.sh`：复用旧版 iNextOS rootfs 解析与安装/清理脚本。
 - `files/rootfs/`：iNextOS rootfs overlay（网络/无线/SSH/USB/LED/下载分区/DaeStudio 等）。
 - `files/kernel/`、`files/dts/`、`files/firmware/`：主线内核板级驱动、亚瑟 DTS、ath11k 固件与 board 数据；无线固件固定为在亚瑟 secure PIL 上实测可用的 `WLAN.HK.2.5.0.1-03982`（`2.7.0.1-02409 evalQ` 会在本机启动时 fatal error），构建时做哈希强校验。
