@@ -8,10 +8,11 @@ exec >>"$LOG" 2>&1
 echo "[$(date '+%F %T')] ===== inextos-ax1800-wifi start ====="
 # ath11k 的 QMI 依赖 QRTR SMD 传输；缺失时驱动会卡在 QMI 等待且不会创建 phy。
 modprobe qrtr-smd 2>&1 || true
+modprobe qcom_q6v5_wcss_sec 2>&1 || true
 modprobe ath11k_ahb 2>&1 || true
 modprobe ath11k 2>&1 || true
 
-for _ in $(seq 1 40); do
+for _ in $(seq 1 80); do
   compgen -G "/sys/class/ieee80211/phy*" >/dev/null && break
   sleep 0.25
 done

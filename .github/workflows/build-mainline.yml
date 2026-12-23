@@ -110,7 +110,7 @@ jobs:
             CONFIG_BPF=y CONFIG_BPF_SYSCALL=y CONFIG_BPF_JIT=y CONFIG_BPF_STREAM_PARSER=y CONFIG_DEBUG_INFO=y CONFIG_DEBUG_INFO_BTF=y \
             CONFIG_KPROBES=y CONFIG_KPROBE_EVENTS=y CONFIG_BPF_EVENTS=y CONFIG_PERF_EVENTS=y \
             CONFIG_NET_CLS_ACT=y CONFIG_NET_SCH_INGRESS=y CONFIG_NET_CLS_BPF=y CONFIG_NET_INGRESS=y CONFIG_NET_EGRESS=y \
-            CONFIG_QCOM_Q6V5_WCSS_SEC=y CONFIG_ATH11K=y CONFIG_ATH11K_AHB=y CONFIG_NET_DSA=y CONFIG_QCOM_EDMA=y CONFIG_QCOM_80211AX_PPE=y; do
+            CONFIG_QCOM_Q6V5_WCSS_SEC=m CONFIG_ATH11K=m CONFIG_ATH11K_AHB=m CONFIG_NET_DSA=y CONFIG_QCOM_EDMA=y CONFIG_QCOM_80211AX_PPE=y; do
             grep -q "^$opt$" "$KC" || { echo "ERROR: 主线内核缺少 $opt"; exit 1; }
           done
           grep -q '^# CONFIG_DEBUG_INFO_REDUCED is not set$' "$KC" || { echo "ERROR: DEBUG_INFO_REDUCED 不应开启"; exit 1; }
@@ -126,7 +126,7 @@ jobs:
           test -s stage/firmware/ath11k/IPQ6018/hw1.0/board-2.bin
           # 只为真正编成模块(.ko)的驱动写 modules-load；内建驱动无需也无需在 modules-load.d 中出现
           : > stage/modules-load.txt
-          for m in dwc3 dwc3-qcom xhci-plat-hcd usb-storage uas exfat vfat ntfs3 ath11k_ahb ath11k qrtr-smd; do
+          for m in dwc3 dwc3-qcom xhci-plat-hcd usb-storage uas exfat vfat ntfs3 qcom_q6v5_wcss_sec ath11k_ahb ath11k qrtr-smd; do
             if [ -n "$(find stage/modules -name "$m.ko" -print -quit)" ]; then
               echo "$m" >> stage/modules-load.txt
             fi
@@ -408,7 +408,12 @@ jobs:
             sudo find "$MODDIR" -name "$m.ko" -print -quit | grep -q . && return 0
             sudo grep -qE "(^|/)$m\.ko$" "$MODDIR/modules.builtin"
           }
-          sudo grep -qE '(^|/)ath11k_ahb\.ko' "$MODDIR/modules.dep" "$MODDIR/modules.builtin" || { echo "ERROR: 主线内核未提供 ath11k_ahb (module/builtin)"; exit 1; }
+          # WiFi 驱动必须是模块：内建会在 rootfs 挂载前加载固件失败并卡启动 4 分钟。
+          for wm in qcom_q6v5_wcss_sec ath11k ath11k_ahb; do
+            sudo find "$MODDIR" -name "$wm.ko" -print -quit | grep -q . || { echo "ERROR: 主线内核 WiFi 模块缺失: $wm.ko"; exit 1; }
+            grep -qx "$wm" "$MNT/etc/modules-load.d/openwrt.conf" || { echo "ERROR: modules-load 缺少 WiFi 模块 $wm"; exit 1; }
+          done
+          grep -q 'modprobe qcom_q6v5_wcss_sec' "$MNT/usr/local/sbin/inextos-ax1800-wifi" || { echo "ERROR: wifi 脚本未加载 qcom_q6v5_wcss_sec"; exit 1; }
           for um in dwc3 dwc3-qcom xhci-plat-hcd usb-storage uas; do
             drv_ok "$um" || { echo "ERROR: 主线内核缺少驱动 $um (module/builtin)"; exit 1; }
             if sudo find "$MODDIR" -name "$um.ko" -print -quit | grep -q .; then
@@ -525,6 +530,8 @@ jobs:
           mkdir -p release
           xz -T0 -3 --check=crc32 -c rootfs-final.ext4 > release/inextos-rootfs-ax1800pro.ext4.xz
           cp inextos-kernel.itb release/
+          # 单独打一个内核模块包，便于已刷旧 rootfs 的设备只更新 WiFi/ remoteproc 模块而不重刷 800MB+ rootfs
+          tar -C rootdir/lib/modules -czf "release/inextos-modules-${KERNEL_VERSION}.tar.gz" "${KERNEL_VERSION}"
           cp scripts/install-to-emmc.sh release/
           cp repartition/LAYOUT.txt release/gpt-layout.txt
           cp kernel-version.txt release/mainline-kernel-version.txt
@@ -550,7 +557,8 @@ jobs:
           - 内核源码：主线 Linux ${KERNEL_VERSION}（kernel.org longterm 稳定版），使用 arm64 主线官方 defconfig 基线与本仓库 kernel.config 片段
           - 板级适配：在主线 6.18.70 上应用 134 个 OpenWrt qualcommax 补丁 + 5 个 generic pending-6.18 830 系列补丁（WCSS secure PIL），叠加 qualcommax/files 驱动（EDMA/PPE/PCS uniphy 等）、亚瑟 ipq6000-re-ss-01 DTS（修正两个 LAN 标签：port@2=lan3、port@4=lan1，使物理 LAN1=lan1、LAN2=lan2、LAN3=lan3、物理 WAN=wan）
           - 与旧版关系：iNextOS 用户态仍是 Debian 13 trixie rootfs（与原 edge 仓库相同），仅替换内核构建路径；不再需要 OpenWrt 构建系统，OpenWrt 只作为驱动补丁来源
-          - 无线：主线内核自带 ath11k/ath11k_ahb（内建），配合仓库附带 IPQ6018 hw1.0 固件与 board-2.bin（覆盖为 board-jdcloud_re-ss-01.ipq6018）；保留 iNextOS 原生 Debian hostapd 包装
+          - 无线：ath11k/ath11k_ahb/qcom_q6v5_wcss_sec 编译为模块（避免内建驱动在 rootfs 挂载前加载 q6_fw 导致 -2/-110 与启动卡 4 分钟），开机后由 modules-load 与 inextos-ax1800-wifi.service 加载；配合仓库附带 IPQ6018 hw1.0 固件与 board-2.bin；保留 iNextOS 原生 Debian hostapd 包装
+          - 单刷内核：如设备已有本版本 rootfs，可只刷 p16 的 inextos-kernel.itb，并解压 inextos-modules-${KERNEL_VERSION}.tar.gz 到 / 后执行 depmod -a ${KERNEL_VERSION}
           - 网络：QCOM_EDMA / QCOM_80211AX_PPE / PCS_QCA_UNIPHY / NET_DSA 均编入主线内核；首次启动按 iNextOS 原流程接管板级网络脚本
           - 根文件系统：完整保留 iNextOS ARM64 原始 rootfs + DaeStudio（${DAESTUDIO_VERSION}）+ 本仓库 rootfs overlay，根分区首次启动扩展
           - 构建产物仍按 p16 内核 FIT 槽 <12MiB 限制检查，p28 rootfs ext4.xz，安装方式与 edge 仓库一致
