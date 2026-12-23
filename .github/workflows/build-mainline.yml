@@ -182,7 +182,7 @@ jobs:
           dumpimage -l ../inextos-kernel.itb | head -40
           K=$(stat -c%s ../inextos-kernel.itb)
           echo "kernel.itb bytes=$K"
-          [ "$K" -lt 12582912 ] || { echo "内核 FIT 超过 12M 槽，需要裁剪/开启更强压缩"; exit 1; }
+          [ "$K" -lt 67108864 ] || { echo "内核 FIT 超过 p16 的 64MiB 槽，需要裁剪/开启更强压缩"; exit 1; }
 
       - name: Free disk space after kernel build
         if: always()
@@ -567,7 +567,7 @@ jobs:
           - 单刷内核：如设备已有本版本 rootfs，可只刷 p16 的 inextos-kernel.itb，并解压 inextos-modules-${KERNEL_VERSION}.tar.gz 到 / 后执行 depmod -a ${KERNEL_VERSION}
           - 网络：QCOM_EDMA / QCOM_80211AX_PPE / PCS_QCA_UNIPHY / NET_DSA 均编入主线内核；首次启动按 iNextOS 原流程接管板级网络脚本
           - 根文件系统：完整保留 iNextOS ARM64 原始 rootfs + DaeStudio（${DAESTUDIO_VERSION}）+ 本仓库 rootfs overlay，根分区首次启动扩展
-          - 构建产物仍按 p16 内核 FIT 槽 <12MiB 限制检查，p28 rootfs ext4.xz，安装方式与 edge 仓库一致
+          - 构建产物按 p16 内核 FIT 槽 <64MiB 限制检查，p28 rootfs ext4.xz，安装方式与 edge 仓库一致
           - 首次启动管理地址：http://192.168.1.1；SSH root 密码：root
           - 注意：这是**主线内核首次启动测试版**（实验性），主线和 OpenWrt 内核在 IPQ6000 控制器驱动上可能有细节行为差异；如串口日志显示缺驱动/网络异常，请把串口日志发回继续修。亚瑟 512MB/1GB RAM 下 iNextOS 运行仍偏紧。"
           gh release create "$RELEASE_TAG" release/* \

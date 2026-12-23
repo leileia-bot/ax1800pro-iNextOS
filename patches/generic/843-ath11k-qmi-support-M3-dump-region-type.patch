@@ -1,0 +1,23 @@
+From: OpenWrt qualcommax backport
+Subject: [PATCH] ath11k: qmi: support M3 dump region memory request
+
+--- a/drivers/net/wireless/ath/ath11k/qmi.c
++++ b/drivers/net/wireless/ath/ath11k/qmi.c
+@@ -2108,6 +2108,17 @@
+ 			ab->qmi.target_mem[idx].type = ab->qmi.target_mem[i].type;
+ 			idx++;
+ 			break;
++		case M3_DUMP_REGION_TYPE:
++			if (of_property_read_u32(dev->of_node, "qcom,m3-dump-addr", &addr)) {
++				ath11k_dbg(ab, ATH11K_DBG_QMI, "qmi fail to get qcom,m3-dump-addr, ignore m3 dump mem req\n");
++				break;
++			}
++			ab->qmi.target_mem[idx].paddr = (phys_addr_t)addr;
++			ab->qmi.target_mem[idx].iaddr = NULL;
++			ab->qmi.target_mem[idx].size = ab->qmi.target_mem[i].size;
++			ab->qmi.target_mem[idx].type = ab->qmi.target_mem[i].type;
++			idx++;
++			break;
+ 		default:
+ 			ath11k_warn(ab, "qmi ignore invalid mem req type %d\n",
+ 				    ab->qmi.target_mem[i].type);
