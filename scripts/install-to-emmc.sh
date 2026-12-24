@@ -47,7 +47,7 @@ fi
 
 echo "== 写内核到 p16 =="
 dd if="$KERNEL" of=/dev/mmcblk0p16 bs=4M conv=fsync
-# p17/p18/p27 保留给槽 B 过渡固件与普通固件目标，不能覆盖
+# p17/p27 保留给槽 B 过渡固件，p18 保留给普通固件/IMWrt rootfs，不能覆盖
 
 echo "== 写 rootfs 到 p29（约${P29_GIB}GiB）=="
 case "$ROOTFS" in

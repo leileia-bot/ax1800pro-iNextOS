@@ -34,7 +34,7 @@
   - `kernel.unsupported.config`：关闭其他非高通 arm64 SoC 平台，仅保留 `ARCH_QCOM`。
   - `kernel.trim.config`：关闭无硬件或不需要的子系统（显示/DRM/FB、音频 SOUND/SND/ALSA、摄像头 MEDIA、蓝牙、CAN、NFC、IIO、STAGING、VFIO/KVM/VIRTIO、MTD/SPI/ATA/NVMe、HID、非高通网卡/无线厂商驱动等）。
   - `kernel.config`：开启 BBR、IPv6 多路由表、netkit、IPSec/XFRM、WireGuard、PPP/PPPoE、L2TP/L2TPv3/PPPoL2TP、NFS、XFS/F2FS/CIFS、BTF/eBPF、USB/存储、QRTR、Netfilter/NAT 等。
-- 其余驱动默认内建（`=y`）；**WiFi 栈保持模块（`=m`）**：`cfg80211`、`mac80211`、`ath11k`、`ath11k_ahb`、`ath11k_pci`、`qcom_q6v5_wcss_sec`，确保 rootfs 挂载后再加载固件/regulatory.db。
+- 其余驱动默认内建（`=y`）；**WiFi 栈保持模块（`=m`）**：`cfg80211`、`mac80211`、`ath`、`ath11k`、`ath11k_ahb`、`ath11k_pci`、`wcn36xx`、`qcom_q6v5_wcss_sec`，以及与 `pci` 相关的 `pci-pwrctrl-pwrseq`（完整清单以 `Config/kernel-module-baseline.txt` 为准），确保 rootfs 挂载后再加载固件/regulatory.db。
 - 禁用无硬件或不需要的内核项：`CONFIG_IPMI_HANDLER`、`CONFIG_QCOM_QSEECOM` / `CONFIG_QCOM_QSEECOM_UEFISECAPP`（无 UEFI secure app，避免 `qseecom: scm call failed with error -5`）。
 - 禁用 NSS 保留内存节点 `&nss_region`，避免与 `0x40200000` 解压区重叠。
 
@@ -103,8 +103,11 @@ scripts/prepare-mainline-kernel.sh     内核准备、补丁与配置合并
 scripts/verify-mainline-artifacts.py   三表强校验
 scripts/fix-mainline-rootfs.sh         构建期 rootfs 修复
 scripts/fix-mainline-noise.sh          旧 rootfs 手动修复脚本
+scripts/hotfix-wifi-fw-2.5.0.1.sh      旧 rootfs 的 WiFi 固件热修脚本
+scripts/install-to-emmc.sh             过渡固件安装器调用/SSH 手动写入 p16 内核 + p29 rootfs
 scripts/resolve-inext-source.py        解析最新 iNextOS 源码镜像
 scripts/extract-rootfs.py              提取 rootfs
+scripts/cleanup-github.sh              发布后清理旧 Release / Tag / 工作流记录
 repartition/LAYOUT.txt                 GPT 分区布局说明
 docs/wifi-fix-2.5.0.1.md               WiFi 故障修复记录
 ```

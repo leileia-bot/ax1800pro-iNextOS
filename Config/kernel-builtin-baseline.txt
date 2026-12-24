@@ -880,8 +880,6 @@ qcom_q6v5_adsp
 qcom_q6v5_mss
 qcom_q6v5_pas
 qcom_q6v5_wcss
-qcom_qseecom
-qcom_qseecom_uefisecapp
 qcom_rpmh
 qcom_smd
 qcom_smd-regulator
@@ -1316,7 +1314,6 @@ vivaldi-fmap
 watchdog
 wcd934x
 wcd939x-usbss
-wcn36xx
 wcnss_ctrl
 wireguard
 wm8994

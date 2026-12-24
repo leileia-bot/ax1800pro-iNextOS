@@ -8,3 +8,4 @@ cfg80211.ko
 mac80211.ko
 pci-pwrctrl-pwrseq.ko
 qcom_q6v5_wcss_sec.ko
+wcn36xx.ko
