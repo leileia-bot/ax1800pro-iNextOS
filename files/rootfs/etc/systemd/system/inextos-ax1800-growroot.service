@@ -1,8 +1,8 @@
 [Unit]
-Description=Grow iNextOS rootfs on p28 to fill partition
+Description=Grow iNextOS rootfs on p29 to fill partition
 After=local-fs.target
 Before=inextos-ax1800-network.service roceos.service
-ConditionPathExists=/dev/mmcblk0p28
+ConditionPathExists=/dev/mmcblk0p29
 
 [Service]
 Type=oneshot

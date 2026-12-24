@@ -117,7 +117,7 @@ jobs:
           done
           grep -q '^# CONFIG_DEBUG_INFO_REDUCED is not set$' "$KC" || { echo "ERROR: DEBUG_INFO_REDUCED 不应开启"; exit 1; }
           grep -q '^# CONFIG_IPMI_HANDLER is not set$' "$KC" || { echo "ERROR: IPMI_HANDLER 应禁用"; exit 1; }
-          grep -q '^CONFIG_CMDLINE="root=/dev/mmcblk0p28 rootfstype=ext4 rootwait rw console=ttyMSM0,115200n8"$' "$KC" || { echo "ERROR: kernel cmdline wrong"; exit 1; }
+          grep -q '^CONFIG_CMDLINE="root=/dev/mmcblk0p29 rootfstype=ext4 rootwait rw console=ttyMSM0,115200n8"$' "$KC" || { echo "ERROR: kernel cmdline wrong"; exit 1; }
           grep -q '"qcom,ath11k-fw-memory-mode"' linux/drivers/net/wireless/ath/ath11k/core.c || { echo "ERROR: ath11k FW memory mode DT patch missing"; exit 1; }
           echo "=== modules ==="
           for wm in cfg80211 mac80211; do
@@ -291,7 +291,7 @@ jobs:
           sudo mount -o loop rootfs-src.ext4 "$MNT"
           trap 'sudo umount "$MNT" 2>/dev/null || true' EXIT
 
-          # 完整保留 iNextOS 原始 rootfs，不再裁剪任何组件（p28 有约 224.48GiB，空间充足）
+          # 完整保留 iNextOS 原始 rootfs，不再裁剪任何组件（p29 有约 223.48GiB，空间充足）
           sudo mkdir -p "$MNT/lib/modules/${KERNEL_VERSION}" "$MNT/lib/firmware" "$MNT/etc/modules-load.d"
 
           # 拷贝新内核模块、固件与 modules-load
@@ -507,17 +507,19 @@ jobs:
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/inextos-ax1800-growroot.service" || { echo "ERROR: growroot service not enabled"; exit 1; }
           test -x "$MNT/usr/local/sbin/inextos-ax1800-download" || { echo "ERROR: missing download partition script"; exit 1; }
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/inextos-ax1800-download.service" || { echo "ERROR: download partition service not enabled"; exit 1; }
-          grep -q 'mmcblk0p27' "$MNT/usr/local/sbin/inextos-ax1800-download" || { echo "ERROR: download script not using p27"; exit 1; }
+          grep -q 'mmcblk0p28' "$MNT/usr/local/sbin/inextos-ax1800-download" || { echo "ERROR: download script not using p28"; exit 1; }
+          ! grep -q 'mmcblk0p27' "$MNT/usr/local/sbin/inextos-ax1800-download" || { echo "ERROR: download script still using p27"; exit 1; }
           ! grep -qE 'qca_nss_dp|qca_ssdk' "$MNT/etc/modules-load.d/openwrt.conf" || { echo "ERROR: modules-load 仍包含 NSS 模块（会与 dae eBPF 冲突）"; exit 1; }
           ! grep -qE 'qca_nss_dp|qca_ssdk' "$MNT/usr/local/sbin/inextos-ax1800-network" || { echo "ERROR: network 脚本仍尝试 modprobe NSS"; exit 1; }
           ! grep -qE 'qca_nss_dp|qca_ssdk' "$MNT/usr/local/sbin/inextos-ax1800-wifi" || { echo "ERROR: wifi 脚本仍尝试 modprobe NSS"; exit 1; }
-          grep -Fq 'P28_SIZE=$((N - P28_START - 33))' scripts/install-to-emmc.sh || { echo "ERROR: installer is not using dynamic p28 sizing"; exit 1; }
+          grep -Fq 'P29_SIZE=$((N - P29_START - 33))' scripts/install-to-emmc.sh || { echo "ERROR: installer is not using dynamic p29 sizing"; exit 1; }
+          ! grep -qE 'of=/dev/mmcblk0p(18|27|28)' scripts/install-to-emmc.sh || { echo "ERROR: installer must not overwrite p18/p27/p28"; exit 1; }
           ! grep -q 'of=/dev/mmcblk0p17' scripts/install-to-emmc.sh || { echo "ERROR: installer must not overwrite p17 transition kernel"; exit 1; }
           ! grep -q 'gpt-backup.bin' scripts/install-to-emmc.sh || { echo "ERROR: installer still references fixed gpt-backup.bin"; exit 1; }
-          grep -q '^/dev/mmcblk0p28 / ext4' "$MNT/etc/fstab" || { echo "ERROR: fstab root is not p28"; exit 1; }
+          grep -q '^/dev/mmcblk0p29 / ext4' "$MNT/etc/fstab" || { echo "ERROR: fstab root is not p29"; exit 1; }
           grep -q '^/dev/mmcblk0p26 none swap sw 0 0$' "$MNT/etc/fstab" || { echo "ERROR: fstab swap p26 missing"; exit 1; }
-          grep -q '^CONFIG_CMDLINE="root=/dev/mmcblk0p28 rootfstype=ext4 rootwait rw console=ttyMSM0,115200n8"$' kernel.config || { echo "ERROR: kernel cmdline not p28"; exit 1; }
-          grep -q 'mmcblk0p28' "$MNT/usr/local/sbin/inextos-ax1800-growroot" || { echo "ERROR: growroot not using p28"; exit 1; }
+          grep -q '^CONFIG_CMDLINE="root=/dev/mmcblk0p29 rootfstype=ext4 rootwait rw console=ttyMSM0,115200n8"$' kernel.config || { echo "ERROR: kernel cmdline not p29"; exit 1; }
+          grep -q 'mmcblk0p29' "$MNT/usr/local/sbin/inextos-ax1800-growroot" || { echo "ERROR: growroot not using p29"; exit 1; }
           test -x "$MNT/usr/local/bin/daed-next" || { echo "ERROR: missing daed-next binary"; exit 1; }
           test -x "$MNT/usr/bin/dae" || { echo "ERROR: missing dae core"; exit 1; }
           test -s "$MNT/usr/share/dae/geoip.dat" || { echo "ERROR: missing geoip.dat"; exit 1; }
@@ -612,7 +614,7 @@ jobs:
           - 硬件/服务适配：禁用与内核解压区重叠的 NSS 保留内存节点；关闭无硬件的 IPMI、QCOM QSEECOM、ALSA/console-setup、roceos-ai(RK3588 NPU)、ttyFIQ0；ffmpeg 过滤 rkmpp 探测走软件路径；minidlna 绑定 br-lan1；NFS/strongSwan/ModemManager/USB serial/roceos-vision 保留
           - 单刷内核：如设备已有本版本 rootfs，可只刷 p16 的 inextos-kernel.itb，并解压 inextos-modules-${KERNEL_VERSION}.tar.gz 到 / 后执行 depmod -a ${KERNEL_VERSION}
           - 网络：QCOM_EDMA / QCOM_80211AX_PPE / PCS_QCA_UNIPHY / NET_DSA 编入主线内核，首次启动按 iNextOS 原流程接管板级网络脚本
-          - 安装：统一使用 ax1800pro-transition 过渡固件安装器，只写 p16+p28 并保留槽 B；管理地址 http://192.168.1.1，SSH root 密码：root
+          - 安装：统一使用 ax1800pro-transition 过渡固件安装器，只写 p16+p29 并保留槽 B 与 p18/p27/p28；管理地址 http://192.168.1.1，SSH root 密码：root
           - 注意：主线测试版为实验性质，如遇驱动/网络/WiFi 异常请保留日志继续迭代；亚瑟 512MB/1GB RAM 下 iNextOS 运行仍偏紧。"
           gh release create "$RELEASE_TAG" release/* \
             --repo "$GITHUB_REPOSITORY" \

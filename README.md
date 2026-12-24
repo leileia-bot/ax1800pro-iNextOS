@@ -23,8 +23,8 @@
 | 默认管理地址 | `http://192.168.1.1` |
 | SSH | `root` / `root`（首次登录后请立即修改） |
 | 内核槽 | p16，64MiB；当前 FIT 约 20MB |
-| rootfs 分区 | p28，按 eMMC 实际容量自适应（256G 机型约 224.48GiB） |
-| 下载分区 | p27，固定 3GiB |
+| rootfs 分区 | p29，按 eMMC 实际容量自适应（256G 机型约 223.48GiB） |
+| 下载分区 | p28，固定 3GiB（p27 为 1GiB 过渡固件槽 B；p18 留给普通固件/IMWrt） |
 
 ## 内核与系统改动
 
@@ -113,8 +113,8 @@ docs/wifi-fix-2.5.0.1.md               WiFi 故障修复记录
 
 - 统一刷机入口、GPT 分区与过渡固件安装步骤见 **[ax1800pro-transition](https://github.com/leileia-bot/ax1800pro-transition)**。
 - 本仓库只发布 iNextOS 主线测试版资产，不维护独立刷机流程。
-- 分区布局：p16 内核槽、p27 固定 3GiB 下载分区、p28 自适应剩余空间 rootfs；安装器只写 p16+p28，保留槽 B。
-- p16 槽 64MiB，FIT 约 20MB，余量充足；p28 在 256G 机型约 224.48GiB，rootfs 解压后自动扩展，容量充足。
+- 分区布局：p16 内核槽、p27 过渡固件 rootfs（1GiB）、p28 固定 3GiB 下载分区、p29 自适应剩余空间 rootfs；p18 空出给 IMWrt/普通固件 `rootfs`；安装器只写 p16+p29，保留槽 B 与 p18。
+- p16 槽 64MiB，FIT 约 20MB，余量充足；p29 在 256G 机型约 223.48GiB，rootfs 解压后自动扩展，容量充足。
 
 ## 已知限制
 

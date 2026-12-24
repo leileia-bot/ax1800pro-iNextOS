@@ -1,7 +1,13 @@
 AX1800 Pro eMMC GPT（容量自适应，64G / 128G / 256G 均可）
-- p1..p26：保持不变（含 p15 ART、p16 内核槽、p18 ax1800pro-transition 过渡固件 2GiB）
-- p27 download/UserData：6273024..12564479，固定 3GiB（6,291,456 sectors），用于下载暂存与 IMWrt kmod 离线源
-- p28 rootfs：12566528..(实际总扇区 N - 34)，大小 = N - 12,566,561 sectors
-  - 256G 机型 N=483,328,000：p28=470,761,439 sectors（约 224.48GiB）
-  - 64G / 128G 机型：由过渡固件 /usr/sbin/fwgpt 按实际 N 生成，p1..p27 不变
+- p1..p15：保持不变（含 p15 ART、p16 内核槽）
+- p16 0:HLOS 16418..147489（64MiB）；p17 0:HLOS_1 147490..278561（64MiB）
+- p18 rootfs：278562..4247585（1938MiB），空出给 IMWrt / 普通固件 sysupgrade
+- p19 0:WIFIFW 4247586..4255777；p20 rootfs_legacy 4255778..4378657（60MiB）
+- p21..p26：保持不变（p26 swap）
+- p27 rootfs_1：6273024..8370175，固定 1GiB（2,097,152 sectors），过渡固件槽 B rootfs
+- p28 UserData：8370176..14661631，固定 3GiB（6,291,456 sectors），下载暂存与 IMWrt kmod 离线源
+- p29 rootfs_large：14661632..(实际总扇区 N - 34)，大小 = N - 14,661,665 sectors
+  - 256G 机型 N=483,328,000：p29=468,666,335 sectors（约 223.48GiB）
+  - 64G / 128G 机型：由过渡固件 /usr/sbin/fwgpt 按实际 N 生成，p1..p28 不变
 - 主 GPT 与盘尾备份 GPT 均由过渡固件安装器按实际容量动态生成并写入；Release 不再分发固定 GPT 二进制
+- iNextOS 内核 cmdline 固定 root=/dev/mmcblk0p29；过渡固件 U-Boot 槽 B 按 rootfs_1 挂载 p27

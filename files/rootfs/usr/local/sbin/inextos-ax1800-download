@@ -1,17 +1,17 @@
 #!/bin/bash
-# 挂载 p27 下载暂存分区到 /downloads（保留 OpenWrt 维护系统下载的文件；无文件系统时才格式化）
+# 挂载 p28 下载暂存分区到 /downloads（保留 OpenWrt 维护系统下载的文件；无文件系统时才格式化）
 set -u
 LOG=/var/log/inextos-download.log
 mkdir -p /var/log
 exec >>"$LOG" 2>&1
 echo "[$(date '+%F %T')] ===== inextos-ax1800-download start ====="
-DEV=/dev/mmcblk0p27
+DEV=/dev/mmcblk0p28
 MP=/downloads
 if [ ! -b "$DEV" ]; then echo "$DEV not found, skip"; exit 0; fi
 mkdir -p "$MP"
 TYPE=$(blkid -o value -s TYPE "$DEV" 2>/dev/null | head -n1 || true)
 if [ "$TYPE" != "ext4" ]; then
-  echo "no ext4 on $DEV (type=${TYPE:-none}), formatting p27 as download partition"
+  echo "no ext4 on $DEV (type=${TYPE:-none}), formatting p28 as download partition"
   mkfs.ext4 -F -L download -m 1 "$DEV" || exit 1
 fi
 if ! mountpoint -q "$MP" 2>/dev/null; then
