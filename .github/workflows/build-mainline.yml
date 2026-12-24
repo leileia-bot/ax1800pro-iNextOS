@@ -362,6 +362,7 @@ jobs:
           fi
           sudo rm -rf "$MNT/usr/lib/inextos-openwrt-wifi"
           sudo chmod 755 "$MNT/usr/local/sbin/inextos-ax1800-hostapd"
+          sudo chmod 755 "$MNT/usr/local/sbin/switch-bootslot-inextos.py"
           sudo install -m 755 "$MNT/usr/local/sbin/inextos-ax1800-hostapd" "$MNT/usr/sbin/hostapd"
           echo "hostapd band/HE wrapper + native Debian hostapd installed"
 
@@ -496,6 +497,9 @@ jobs:
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/inextos-ax1800-led.service" || { echo "ERROR: LED service not enabled"; exit 1; }
           grep -q '^leds-gpio$' "$MNT/etc/modules-load.d/inextos-leds.conf" || { echo "ERROR: leds-gpio autoload missing"; exit 1; }
           test -x "$MNT/usr/local/sbin/inextos-ax1800-growroot" || { echo "ERROR: missing growroot script"; exit 1; }
+          test -x "$MNT/usr/local/sbin/switch-bootslot-inextos.py" || { echo "ERROR: missing BOOTCONFIG slot switch script"; exit 1; }
+          grep -q '/dev/mmcblk0p2' "$MNT/usr/local/sbin/switch-bootslot-inextos.py" || { echo "ERROR: bootslot script missing main BOOTCONFIG"; exit 1; }
+          grep -q '/dev/mmcblk0p3' "$MNT/usr/local/sbin/switch-bootslot-inextos.py" || { echo "ERROR: bootslot script missing backup BOOTCONFIG"; exit 1; }
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/inextos-ax1800-growroot.service" || { echo "ERROR: growroot service not enabled"; exit 1; }
           test -x "$MNT/usr/local/sbin/inextos-ax1800-download" || { echo "ERROR: missing download partition script"; exit 1; }
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/inextos-ax1800-download.service" || { echo "ERROR: download partition service not enabled"; exit 1; }
