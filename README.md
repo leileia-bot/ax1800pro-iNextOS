@@ -103,7 +103,7 @@ scripts/prepare-mainline-kernel.sh     内核准备、补丁与配置合并
 scripts/verify-mainline-artifacts.py   三表强校验
 scripts/fix-mainline-rootfs.sh         构建期 rootfs 修复
 scripts/fix-mainline-noise.sh          旧 rootfs 手动修复脚本
-scripts/hotfix-wifi-fw-2.5.0.1.sh      旧 rootfs 的 WiFi 固件热修脚本
+scripts/hotfix-wifi-fw-2.5.sh          旧 rootfs 的 WiFi 固件热修脚本
 scripts/install-to-emmc.sh             过渡固件安装器调用/SSH 手动写入 p16 内核 + p29 rootfs
 scripts/resolve-inext-source.py        解析最新 iNextOS 源码镜像
 scripts/extract-rootfs.py              提取 rootfs
