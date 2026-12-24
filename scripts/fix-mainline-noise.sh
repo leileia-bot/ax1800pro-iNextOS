@@ -1,77 +1,67 @@
 #!/bin/bash
 # AX1800 Pro 主线 iNextOS 启动噪声修复脚本（可重复执行，不重启设备）。
-# 处理因主线内核裁剪缺失功能导致的用户态服务报错：
-#   - NFS / serial-getty@ttyFIQ0 / serial-option-new-id / strongSwan 服务失败
-#   - polkitd 规则目录缺失、systemd-tmpfiles vsftpd/legacy 提示
-#   - udev 90-alsa-restore 缺少 GOTO 标签、wlan0 powersave 规则退出码 161
-#   - minidlna 绑定到不存在的 172.17.0.1 (docker0)
+# 与构建期 scripts/fix-mainline-rootfs.sh 保持一致：
+#   - 仅禁用无硬件/不兼容单元：roceos-ai(RK3588 NPU)、serial-getty@ttyFIQ0、
+#     console-setup、alsa-*；保留 NFS、strongSwan、ModemManager、USB serial、roceos-vision
+#   - 删除 ALSA udev 规则、wlan power_save 规则容错、minidlna 绑定 br-lan1
+#   - ffmpeg 包装器让 rkmpp 探测直接失败，RoceOS 走软件 FFmpeg
 set -u
 
 log() { echo "[fix] $*"; }
 
 mask_unit() {
   local u="$1"
-  if systemctl list-unit-files "$u" 2>/dev/null | grep -q "^$u"; then
-    systemctl disable --now "$u" >/dev/null 2>&1 || true
-    systemctl mask "$u" >/dev/null 2>&1 || true
-    log "masked $u"
-  fi
+  systemctl disable --now "$u" >/dev/null 2>&1 || true
+  systemctl mask "$u" >/dev/null 2>&1 || true
+  log "masked $u"
 }
 
-echo "== 1. 停止并屏蔽依赖未编译内核功能的服务 =="
-for u in nfs-server.service nfs-mountd.service nfs-idmapd.service nfsdcld.service \
-         nfs-blkmap.service rpc-gssd.service rpc-statd.service rpc-statd-notify.service \
-         rpcbind.service rpcbind.socket proc-fs-nfsd.mount run-rpc_pipefs.mount \
-         serial-getty@ttyFIQ0.service serial-option-new-id.service \
-         strongswan-starter.service; do
+echo "== 1. 屏蔽无硬件/不兼容单元（保留 NFS/strongSwan/4G）=="
+for u in roceos-ai.service serial-getty@ttyFIQ0.service console-setup.service \
+         alsa-restore.service alsa-state.service alsa-utils.service; do
   mask_unit "$u"
 done
-rm -f /etc/systemd/system/getty.target.wants/serial-getty@ttyFIQ0.service \
-      /etc/systemd/system/multi-user.target.wants/serial-getty@ttyFIQ0.service \
-      /etc/systemd/system/sysinit.target.wants/serial-getty@ttyFIQ0.service
-systemctl daemon-reload 2>/dev/null || true
-systemctl reset-failed 2>/dev/null || true
 
-echo "== 2. polkit / tmpfiles 修复 =="
-install -d -m 0755 /etc/polkit-1/rules.d /usr/local/share/polkit-1/rules.d /run/polkit-1/rules.d /etc/tmpfiles.d
-printf 'd /run/polkit-1/rules.d 0755 root root -\n' > /etc/tmpfiles.d/polkit-rules.conf
-if [ -f /usr/lib/tmpfiles.d/vsftpd.conf ]; then
-  sed -i 's#/var/run/#/run/#g' /usr/lib/tmpfiles.d/vsftpd.conf
-  log "fixed vsftpd tmpfiles legacy /var/run path"
-fi
-if [ -f /usr/lib/tmpfiles.d/legacy.conf ]; then
-  awk 'BEGIN{c=0} /^[[:space:]]*d[[:space:]]+\/run\/lock([[:space:]]|$)/{c++; if(c>1){print "#"$0; next}} {print}' \
-    /usr/lib/tmpfiles.d/legacy.conf > /etc/tmpfiles.d/legacy.conf
-  log "deduplicated /run/lock in legacy.conf"
-fi
-
-echo "== 3. udev 规则修复 =="
-ALSA_RULE=/usr/lib/udev/rules.d/90-alsa-restore.rules
-if [ -f "$ALSA_RULE" ] && ! grep -q 'LABEL="alsa_restore_std"' "$ALSA_RULE"; then
-  printf '\nLABEL="alsa_restore_std"\n' >> "$ALSA_RULE"
-  log "added missing alsa_restore_std label"
-fi
-for f in $(grep -rl 'set power_save off' /usr/lib/udev/rules.d /lib/udev/rules.d /etc/udev/rules.d 2>/dev/null); do
-  if grep -q '/bin/sh -c' "$f"; then
-    continue
-  fi
-  sed -i -E 's#^(.*RUN[^=]*=)"([^"]*set power_save off[^"]*)"#\1"/bin/sh -c '\''\2 || true'\''"#' "$f"
-  log "wrapped power_save rule in $f"
-done
+echo "== 2. udev 修复 =="
+rm -f /usr/lib/udev/rules.d/90-alsa-restore.rules /etc/udev/rules.d/90-alsa-restore.rules
+cat > /etc/udev/rules.d/10-wifi-disable-powermanagement.rules <<'EOF'
+# AP-mode wlan* may reject power_save; ignore errors on IPQ6018 mainline.
+KERNEL=="wlan*", ACTION=="add", RUN+="/bin/sh -c '/sbin/iw dev %k set power_save off 2>/dev/null || true'"
+EOF
 udevadm control --reload 2>/dev/null || true
 
-echo "== 4. minidlna 只绑定 br-lan1 =="
+echo "== 3. minidlna 只绑定 br-lan1 =="
 if [ -f /etc/minidlna.conf ]; then
-  [ -f /etc/minidlna.conf.bak ] || cp -a /etc/minidlna.conf /etc/minidlna.conf.bak
   sed -i '/^[[:space:]]*network_interface=/d' /etc/minidlna.conf
   echo 'network_interface=br-lan1' >> /etc/minidlna.conf
   systemctl try-restart minidlna >/dev/null 2>&1 || true
   log "minidlna bound to br-lan1"
 fi
 
-echo "== 5. 清理已失败记录 =="
-systemctl reset-failed 2>/dev/null || true
+echo "== 4. ffmpeg rkmpp 探测包装 =="
+rm -f /usr/local/bin/ffmpeg
+cat > /usr/local/bin/ffmpeg <<'EOF'
+#!/bin/sh
+# IPQ6018 has no Rockchip MPP VPU: hide rkmpp from capability probes and
+# make explicit rkmpp requests fail cleanly so RoceOS selects software FFmpeg.
+filter=0
+for a in "$@"; do
+    case "$a" in
+        *rkmpp*) exit 1 ;;
+        -encoders|-decoders|-codecs|-hwaccels) filter=1 ;;
+    esac
+done
+if [ "$filter" = 1 ]; then
+    out=$(/usr/lib/jellyfin-ffmpeg/ffmpeg "$@" 2>&1)
+    rc=$?
+    printf '%s\n' "$out" | { grep -v 'rkmpp' || true; }
+    exit "$rc"
+fi
+exec /usr/lib/jellyfin-ffmpeg/ffmpeg "$@"
+EOF
+chmod 755 /usr/local/bin/ffmpeg
+ln -sfn /usr/local/bin/ffmpeg /usr/bin/ffmpeg
 
-echo "完成。可用以下命令复查："
-echo "  systemctl --failed"
-echo "  dmesg | grep -iE 'ath11k|wcnss' | tail -5"
+systemctl daemon-reload 2>/dev/null || true
+systemctl reset-failed 2>/dev/null || true
+echo "完成。未自动重启；建议手动 reboot 后复查 systemctl --failed 与 dmesg 噪声。"

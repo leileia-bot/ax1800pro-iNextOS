@@ -1,0 +1,2 @@
+# AP-mode wlan* may reject power_save; ignore errors on IPQ6018 mainline.
+KERNEL=="wlan*", ACTION=="add", RUN+="/bin/sh -c '/sbin/iw dev %k set power_save off 2>/dev/null || true'"

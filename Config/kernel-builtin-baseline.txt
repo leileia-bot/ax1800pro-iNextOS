@@ -136,7 +136,6 @@ cdns-usb-common
 cdns3
 cdns3-pci-wrap
 cec
-cfg80211
 chacha
 chromeos_of_hw_prober
 ci_hdrc
@@ -488,9 +487,6 @@ ip_vs
 ipa
 ipcomp
 ipcomp6
-ipmi_devintf
-ipmi_msghandler
-ipmi_si
 ipq-cmn-pll
 ipt_REJECT
 iptable_filter
@@ -507,6 +503,12 @@ kpp
 krb5
 krb5enc
 kyber-iosched
+l2tp_core
+l2tp_eth
+l2tp_ip
+l2tp_ip6
+l2tp_netlink
+l2tp_ppp
 lan78xx
 led-class
 led-class-multicolor
@@ -558,7 +560,6 @@ lzo
 lzo-rle
 lzo_compress
 lzo_decompress
-mac80211
 macvlan
 macvtap
 marvell

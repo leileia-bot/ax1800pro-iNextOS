@@ -59,11 +59,12 @@ grep -A4 'swport2: port@2 {' arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dts | gre
 grep -A4 'swport3: port@3 {' arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dts | grep -q 'label = "lan2";'
 grep -A4 'swport4: port@4 {' arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dts | grep -q 'label = "lan1";'
 grep -A4 'swport5: port@5 {' arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dts | grep -q 'label = "wan";'
+grep -A2 '&nss_region {' arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dts | grep -q 'status = "disabled";' || { echo 'ERROR: NSS reserved memory not disabled'; exit 1; }
 
 echo "=== configuring mainline kernel ==="
 # 以 arm64 defconfig 为完整基线，关闭其他非高通 arm64 平台（kernel.unsupported.config），
 # 合并 kernel.config 后把剩余驱动/功能全部编入内核（=y）；
-# 仅 WiFi 栈（qcom_q6v5_wcss_sec / ath11k / ath11k_ahb）保持模块，确保 rootfs 挂载后再加载固件。
+# 仅 WiFi 栈（cfg80211 / mac80211 / qcom_q6v5_wcss_sec / ath11k / ath11k_ahb）保持模块，确保 rootfs 挂载后再加载固件与 regulatory.db。
 make ARCH=arm64 defconfig >/dev/null
 scripts/kconfig/merge_config.sh -m -O . .config "$REPO/kernel.unsupported.config" "$REPO/kernel.trim.config" "$REPO/kernel.config" >/dev/null
 make ARCH=arm64 olddefconfig >/dev/null
@@ -75,6 +76,8 @@ keep_modules = {
     'CONFIG_ATH11K_AHB',
     'CONFIG_ATH11K_PCI',
     'CONFIG_ATH_COMMON',
+    'CONFIG_CFG80211',
+    'CONFIG_MAC80211',
 }
 out = []
 for line in Path('.config').read_text().splitlines():

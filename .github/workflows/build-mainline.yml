@@ -110,13 +110,19 @@ jobs:
             CONFIG_BPF=y CONFIG_BPF_SYSCALL=y CONFIG_BPF_JIT=y CONFIG_BPF_STREAM_PARSER=y CONFIG_DEBUG_INFO=y CONFIG_DEBUG_INFO_BTF=y \
             CONFIG_KPROBES=y CONFIG_KPROBE_EVENTS=y CONFIG_BPF_EVENTS=y CONFIG_PERF_EVENTS=y \
             CONFIG_NET_CLS_ACT=y CONFIG_NET_SCH_INGRESS=y CONFIG_NET_CLS_BPF=y CONFIG_NET_INGRESS=y CONFIG_NET_EGRESS=y \
-            CONFIG_QCOM_Q6V5_WCSS_SEC=m CONFIG_ATH11K=m CONFIG_ATH11K_AHB=m CONFIG_NET_DSA=y CONFIG_QCOM_EDMA=y CONFIG_QCOM_80211AX_PPE=y; do
+            CONFIG_QCOM_Q6V5_WCSS_SEC=m CONFIG_CFG80211=m CONFIG_MAC80211=m CONFIG_ATH11K=m CONFIG_ATH11K_AHB=m \
+            CONFIG_NET_DSA=y CONFIG_QCOM_EDMA=y CONFIG_QCOM_80211AX_PPE=y \
+            CONFIG_L2TP=y CONFIG_L2TP_V3=y CONFIG_L2TP_IP=y CONFIG_L2TP_ETH=y CONFIG_PPPOL2TP=y; do
             grep -q "^$opt$" "$KC" || { echo "ERROR: 主线内核缺少 $opt"; exit 1; }
           done
           grep -q '^# CONFIG_DEBUG_INFO_REDUCED is not set$' "$KC" || { echo "ERROR: DEBUG_INFO_REDUCED 不应开启"; exit 1; }
+          grep -q '^# CONFIG_IPMI_HANDLER is not set$' "$KC" || { echo "ERROR: IPMI_HANDLER 应禁用"; exit 1; }
           grep -q '^CONFIG_CMDLINE="root=/dev/mmcblk0p28 rootfstype=ext4 rootwait rw console=ttyMSM0,115200n8"$' "$KC" || { echo "ERROR: kernel cmdline wrong"; exit 1; }
           grep -q '"qcom,ath11k-fw-memory-mode"' linux/drivers/net/wireless/ath/ath11k/core.c || { echo "ERROR: ath11k FW memory mode DT patch missing"; exit 1; }
           echo "=== modules ==="
+          for wm in cfg80211 mac80211; do
+            find stage/modules -name "$wm.ko" -print -quit | grep -q . || { echo "ERROR: 主线内核 WiFi 模块缺失: $wm.ko"; exit 1; }
+          done
           NKO=$(find stage/modules -name '*.ko' | wc -l)
           echo "module count: $NKO"
           # 精简内核把板级驱动编为内建（=y），只有少量 .ko；要求至少存在内建符号表或模块
@@ -147,6 +153,9 @@ jobs:
         run: |
           set -e
           cd stage
+          IMAGE_BYTES=$(stat -c%s Image)
+          echo "uncompressed Image bytes=${IMAGE_BYTES} (limit < 65011712 = 62MiB before 0x44000000)"
+          [ "$IMAGE_BYTES" -lt 65011712 ] || { echo "ERROR: 解压后 Image 超过 62MiB，会覆盖 0x44000000 的 U-Boot FIT 槽缓冲"; exit 1; }
           gzip -9 -n -c Image > Image.gz
           ls -lh Image.gz
           cat > kernel.its <<EOF
@@ -187,7 +196,9 @@ jobs:
           EOF
           mkimage -f kernel.its ../inextos-kernel.itb
           ls -lh ../inextos-kernel.itb
-          dumpimage -l ../inextos-kernel.itb | head -40
+          dumpimage -l ../inextos-kernel.itb | tee /tmp/fit-list.txt | head -40
+          grep -q 'Load Address: 0x40200000' /tmp/fit-list.txt || { echo "ERROR: FIT load address 不是 0x40200000"; exit 1; }
+          grep -q 'Entry Point: 0x40200000' /tmp/fit-list.txt || { echo "ERROR: FIT entry point 不是 0x40200000"; exit 1; }
           K=$(stat -c%s ../inextos-kernel.itb)
           echo "kernel.itb bytes=$K"
           [ "$K" -lt 67108864 ] || { echo "内核 FIT 超过 p16 的 64MiB 槽，需要裁剪/开启更强压缩"; exit 1; }
@@ -324,6 +335,9 @@ jobs:
           sudo cp -a --no-preserve=ownership files/rootfs/. "$MNT/"
           sudo chown root:root "$MNT/etc" "$MNT/etc/systemd" "$MNT/etc/systemd/system" "$MNT/etc/ssh" "$MNT/etc/modules-load.d" 2>/dev/null || true
           sudo chown -R root:root "$MNT/etc/ssh" "$MNT/etc/systemd/system" "$MNT/usr/local/sbin" 2>/dev/null || true
+          # 主线硬件裁剪对应的用户态修复：禁用无硬件/不兼容单元、修复 udev/minidlna/rkmpp 探测
+          sudo bash scripts/fix-mainline-rootfs.sh "$MNT"
+          sudo chown root:root "$MNT/usr/local/bin/ffmpeg" "$MNT/usr/bin/ffmpeg" "$MNT/etc/minidlna.conf" "$MNT/etc/udev/rules.d/10-wifi-disable-powermanagement.rules"
           sudo cp scripts/install-to-emmc.sh "$MNT/root/install-to-emmc.sh"
           sudo chmod 755 "$MNT/root/install-to-emmc.sh"
 
@@ -519,6 +533,14 @@ jobs:
           ! grep -qE 'br-lan([^1]|$)' "$MNT/usr/local/sbin/inextos-ax1800-network" || { echo "ERROR: stale br-lan reference in network script"; exit 1; }
           grep -q '192.168.1.1/24' "$MNT/usr/local/sbin/inextos-ax1800-network" || { echo "ERROR: LAN IP not 192.168.1.1"; exit 1; }
           ! grep -q '192.168.100.1' "$MNT/usr/local/sbin/inextos-ax1800-network" || { echo "ERROR: stale 192.168.100.1 in network script"; exit 1; }
+          for unit in roceos-ai.service serial-getty@ttyFIQ0.service console-setup.service alsa-restore.service alsa-state.service; do
+            test "$(readlink "$MNT/etc/systemd/system/$unit" 2>/dev/null)" = "/dev/null" || { echo "ERROR: $unit 未屏蔽"; exit 1; }
+          done
+          test ! -e "$MNT/usr/lib/udev/rules.d/90-alsa-restore.rules" || { echo "ERROR: ALSA udev rule 未删除"; exit 1; }
+          grep -q 'network_interface=br-lan1' "$MNT/etc/minidlna.conf" || { echo "ERROR: minidlna 未绑定 br-lan1"; exit 1; }
+          grep -q 'rkmpp' "$MNT/usr/local/bin/ffmpeg" && ! test -L "$MNT/usr/local/bin/ffmpeg" || { echo "ERROR: ffmpeg rkmpp 探测包装未安装"; exit 1; }
+          bash -n "$MNT/usr/local/bin/ffmpeg"
+          grep -q '|| true' "$MNT/etc/udev/rules.d/10-wifi-disable-powermanagement.rules" || { echo "ERROR: wlan power_save udev 规则未容错"; exit 1; }
           echo "rootfs prepared; size:"
           sudo du -sh "$MNT"
 
@@ -571,7 +593,9 @@ jobs:
           - 内核源码：主线 Linux ${KERNEL_VERSION}（kernel.org longterm 稳定版），使用 arm64 主线官方 defconfig 基线与本仓库 kernel.config 片段
           - 板级适配：在主线 6.18.70 上应用 134 个 OpenWrt qualcommax 补丁 + 5 个 generic pending-6.18 830 系列补丁（WCSS secure PIL），叠加 qualcommax/files 驱动（EDMA/PPE/PCS uniphy 等）、亚瑟 ipq6000-re-ss-01 DTS（修正两个 LAN 标签：port@2=lan3、port@4=lan1，使物理 LAN1=lan1、LAN2=lan2、LAN3=lan3、物理 WAN=wan）
           - 与旧版关系：iNextOS 用户态仍是 Debian 13 trixie rootfs（与原 edge 仓库相同），仅替换内核构建路径；不再需要 OpenWrt 构建系统，OpenWrt 只作为驱动补丁来源
-          - 无线：ath11k/ath11k_ahb/qcom_q6v5_wcss_sec 编译为模块（避免内建驱动在 rootfs 挂载前加载 q6_fw 导致 -2/-110 与启动卡 4 分钟），开机后由 modules-load 与 inextos-ax1800-wifi.service 加载；配合仓库附带 IPQ6018 hw1.0 固件与 board-2.bin；保留 iNextOS 原生 Debian hostapd 包装
+          - 无线：cfg80211/mac80211/ath11k/ath11k_ahb/qcom_q6v5_wcss_sec 编译为模块（避免内建驱动/regulatory.db 在 rootfs 挂载前加载失败），开机后按依赖加载；配合仓库附带 IPQ6018 hw1.0 固件与 board-2.bin；保留 iNextOS 原生 Debian hostapd 包装
+          - L2TP：内核启用 L2TP/L2TPv3/L2TP_ETH/L2TP_IP/PPPoL2TP，保留 xl2tpd 与 RoceOS L2TP 服务
+          - 硬件适配：禁用 NSS 保留内存节点以避免与 0x40200000 内核解压区重叠；关闭无硬件的 IPMI/ALSA/console-setup/roceos-ai(RK3588 NPU)/ttyFIQ0；屏蔽 rkmpp 探测走软件 FFmpeg；minidlna 绑定 br-lan1
           - 单刷内核：如设备已有本版本 rootfs，可只刷 p16 的 inextos-kernel.itb，并解压 inextos-modules-${KERNEL_VERSION}.tar.gz 到 / 后执行 depmod -a ${KERNEL_VERSION}
           - 网络：QCOM_EDMA / QCOM_80211AX_PPE / PCS_QCA_UNIPHY / NET_DSA 均编入主线内核；首次启动按 iNextOS 原流程接管板级网络脚本
           - 根文件系统：完整保留 iNextOS ARM64 原始 rootfs + DaeStudio（${DAESTUDIO_VERSION}）+ 本仓库 rootfs overlay，根分区首次启动扩展

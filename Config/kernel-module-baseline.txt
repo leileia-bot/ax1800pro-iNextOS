@@ -4,5 +4,7 @@ ath.ko
 ath11k.ko
 ath11k_ahb.ko
 ath11k_pci.ko
+cfg80211.ko
+mac80211.ko
 pci-pwrctrl-pwrseq.ko
 qcom_q6v5_wcss_sec.ko

@@ -231,3 +231,8 @@
 	qcom,calibration-variant = "JDC-RE-SS-01";
 	qcom,ath11k-fw-memory-mode = <1>;
 };
+
+/* NSS 未使用；0x40000000-0x40ffffff 与主线 FIT 解压地址 0x40200000 重叠，禁用该保留内存节点 */
+&nss_region {
+	status = "disabled";
+};
