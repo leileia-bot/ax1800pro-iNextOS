@@ -162,8 +162,8 @@ jobs:
                       arch = "arm64";
                       os = "linux";
                       compression = "gzip";
-                      load = <0x41000000>;
-                      entry = <0x41000000>;
+                      load = <0x40200000>;
+                      entry = <0x40200000>;
                       hash-1 { algo = "sha256"; };
                   };
                   fdt-1 {
