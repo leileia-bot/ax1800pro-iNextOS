@@ -1,5 +1,11 @@
 # ax1800pro-iNextOS-mainline
 
+> **⚠️ 固件暂时不可用**
+>
+> 本仓库当前发布的 AX1800 Pro 主线测试版固件存在启动后约 8 秒循环重启、无法进入系统的问题，根因尚未定位。
+> 已暂停 FNOS 与 iNextOS 主线测试，待 CH341B 串口调试工具到位后再继续排查。
+> 在修复发布前，请勿将本仓库的 Release 作为可用固件刷入；过渡固件与 edge 快照版不受影响。
+
 京东云亚瑟 AX1800 Pro（IPQ6000 / `jdcloud_re-ss-01`）的 **iNextOS 主线内核测试版** 构建仓库。
 
 目标是验证：**不依赖 OpenWrt 内核构建体系，直接用 kernel.org 主线 Linux 6.18 稳定版启动 iNextOS（Debian 13 trixie 用户态）**。

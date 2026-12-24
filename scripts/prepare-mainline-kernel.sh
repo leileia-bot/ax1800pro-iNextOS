@@ -65,7 +65,7 @@ echo "=== configuring mainline kernel ==="
 # 合并 kernel.config 后把剩余驱动/功能全部编入内核（=y）；
 # 仅 WiFi 栈（qcom_q6v5_wcss_sec / ath11k / ath11k_ahb）保持模块，确保 rootfs 挂载后再加载固件。
 make ARCH=arm64 defconfig >/dev/null
-scripts/kconfig/merge_config.sh -m -O . .config "$REPO/kernel.unsupported.config" "$REPO/kernel.trim.config" "$REPO/kernel.legacy.config" "$REPO/kernel.config" >/dev/null
+scripts/kconfig/merge_config.sh -m -O . .config "$REPO/kernel.unsupported.config" "$REPO/kernel.trim.config" "$REPO/kernel.config" >/dev/null
 make ARCH=arm64 olddefconfig >/dev/null
 python3 - <<'PY'
 from pathlib import Path
