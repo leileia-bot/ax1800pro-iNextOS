@@ -197,8 +197,8 @@ jobs:
           mkimage -f kernel.its ../inextos-kernel.itb
           ls -lh ../inextos-kernel.itb
           dumpimage -l ../inextos-kernel.itb | tee /tmp/fit-list.txt | head -40
-          grep -q 'Load Address: 0x40200000' /tmp/fit-list.txt || { echo "ERROR: FIT load address 不是 0x40200000"; exit 1; }
-          grep -q 'Entry Point: 0x40200000' /tmp/fit-list.txt || { echo "ERROR: FIT entry point 不是 0x40200000"; exit 1; }
+          grep -Eq 'Load Address:[[:space:]]+0x40200000' /tmp/fit-list.txt || { echo "ERROR: FIT load address 不是 0x40200000"; exit 1; }
+          grep -Eq 'Entry Point:[[:space:]]+0x40200000' /tmp/fit-list.txt || { echo "ERROR: FIT entry point 不是 0x40200000"; exit 1; }
           K=$(stat -c%s ../inextos-kernel.itb)
           echo "kernel.itb bytes=$K"
           [ "$K" -lt 67108864 ] || { echo "内核 FIT 超过 p16 的 64MiB 槽，需要裁剪/开启更强压缩"; exit 1; }
