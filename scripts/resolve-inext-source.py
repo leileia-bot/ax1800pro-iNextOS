@@ -21,7 +21,7 @@ import urllib.request
 from typing import Any
 
 API_PAGE = "https://www.inextos.com/api/content/downloads"
-USER_AGENT = "ax1800pro-iNextOS-edge-ci/1.0"
+USER_AGENT = "ax1800pro-iNextOS-ci/1.0"
 
 
 def fetch_json(url: str) -> Any:

@@ -4,7 +4,7 @@
 
 目标是不依赖 OpenWrt 内核构建体系，直接用 kernel.org 主线 Linux 6.18 稳定版启动 iNextOS（Debian 13 trixie 用户态），只把 OpenWrt qualcommax 的板级驱动补丁作为静态输入。
 
-> GitHub 仓库地址仍为 [`leileia-bot/ax1800pro-iNextOS-mainline`](https://github.com/leileia-bot/ax1800pro-iNextOS-mainline)（GitHub 仓库名只接受 ASCII 字母、数字、`-`、`_`、`.`，无法使用中文），项目展示名称统一为 **ax1800pro-iNextOS 主线测试版**。
+> GitHub 仓库：[`leileia-bot/ax1800pro-iNextOS`](https://github.com/leileia-bot/ax1800pro-iNextOS)；项目展示名称统一为 **ax1800pro-iNextOS 主线测试版**。旧地址 `ax1800pro-iNextOS-mainline` 会自动跳转。
 
 ## 当前状态
 
@@ -40,7 +40,7 @@
 
 ### 板级适配与 WiFi
 
-- 固化 134 个 OpenWrt qualcommax 补丁 + 5 个 generic pending-6.18 830 系列补丁（WCSS secure PIL 等）。
+- 固化 134 个 OpenWrt qualcommax 补丁 + 24 个 generic pending-6.18 补丁（bridge/DSA、phylink/PCS、WCSS secure PIL、ath11k 840–844 等）+ 7 个 backport 补丁。
 - 叠加 `files/kernel/` 驱动（QCA EDMA、PPE、PCS uniphy 等）与 `files/dts/ipq6000-re-ss-01.dts`。
 - DTS 修正物理端口标签：`port@2=lan3`、`port@4=lan1`，使物理 LAN1=`lan1`、LAN2=`lan2`、LAN3=`lan3`、WAN=`wan`。
 - WiFi 固件固定为 `WLAN.HK.2.5.0.1-03982`，配合 ath11k 的 FW memory mode / coldboot / M3 dump / WMM 兼容补丁，构建时校验固件哈希；详细记录见 [`docs/wifi-fix-2.5.0.1.md`](docs/wifi-fix-2.5.0.1.md)。
@@ -76,7 +76,7 @@ GitHub Actions 工作流：`.github/workflows/build-mainline.yml`，push `main` 
    - FIT `Load Address` / `Entry Point` 均为 `0x40200000`；
    - FIT 小于 p16 槽 64MiB。
 4. 组装 rootfs 并执行 `scripts/fix-mainline-rootfs.sh`，随后校验屏蔽单元、ALSA 规则、minidlna、ffmpeg 包装器和 power_save 规则。
-5. 打包 rootfs、模块包与校验和并发布 Release。
+5. 打包 rootfs、模块包与校验和并发布 Release；随后 `cleanup` 作业只保留最新一条 Release、Tag 与工作流运行记录。
 
 ## 发布产物
 
@@ -96,8 +96,9 @@ files/dts/ipq6000-re-ss-01.dts         板级 DTS
 files/kernel/                          OpenWrt qualcommax 板级驱动文件
 files/firmware/                        IPQ6018 ath11k 固件与 board-2.bin
 files/rootfs/                          iNextOS rootfs overlay
-patches/qualcommax/                    固化的 qualcommax 补丁
-patches/generic/                       generic pending 830 系列补丁
+patches/backport/                      7 个 API backport 补丁
+patches/qualcommax/                    134 个固化的 qualcommax 补丁
+patches/generic/                       24 个 generic pending-6.18 补丁
 scripts/prepare-mainline-kernel.sh     内核准备、补丁与配置合并
 scripts/verify-mainline-artifacts.py   三表强校验
 scripts/fix-mainline-rootfs.sh         构建期 rootfs 修复

@@ -3,7 +3,7 @@
 # 仅替换 IPQ6018 q6/m3 固件与 board-2，不刷写任何分区；重启后生效。
 set -eu
 
-REPO="leileia-bot/ax1800pro-iNextOS-mainline"
+REPO="leileia-bot/ax1800pro-iNextOS"
 BRANCH="main"
 BASE="https://raw.githubusercontent.com/${REPO}/${BRANCH}/files/firmware/ath11k/IPQ6018/hw1.0"
 NEST="/lib/firmware/ath11k/IPQ6018/hw1.0"

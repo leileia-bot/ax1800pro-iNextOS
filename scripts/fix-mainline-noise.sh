@@ -2,9 +2,9 @@
 # AX1800 Pro 主线 iNextOS 启动噪声修复脚本（可重复执行，不重启设备）。
 # 与构建期 scripts/fix-mainline-rootfs.sh 保持一致：
 #   - 仅禁用无硬件/不兼容单元：roceos-ai(RK3588 NPU)、serial-getty@ttyFIQ0、
-#     console-setup、alsa-*；保留 NFS、strongSwan、ModemManager、USB serial、roceos-vision
+#     console-setup、alsa-*；保留 NFS、strongSwan、ModemManager、USB serial、roceos-vision、accel-ppp
 #   - 删除 ALSA udev 规则、wlan power_save 规则容错、minidlna 绑定 br-lan1
-#   - ffmpeg 包装器让 rkmpp 探测直接失败，RoceOS 走软件 FFmpeg
+#   - ffmpeg 包装器拦截/隐藏 rkmpp 探测，RoceOS 走软件 FFmpeg
 set -u
 
 log() { echo "[fix] $*"; }
