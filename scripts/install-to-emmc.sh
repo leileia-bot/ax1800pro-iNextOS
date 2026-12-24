@@ -47,15 +47,7 @@ fi
 
 echo "== 写内核到 p16 =="
 dd if="$KERNEL" of=/dev/mmcblk0p16 bs=4M conv=fsync
-if [ -b /dev/mmcblk0p17 ]; then
-  PSZ17=$(( $(dev_size mmcblk0p17) * 512 ))
-  if [ "$PSZ17" -ge "$KSIZE" ]; then
-    echo "== 同步写入内核到 p17 =="
-    dd if="$KERNEL" of=/dev/mmcblk0p17 bs=4M conv=fsync
-  else
-    echo "== p17 ${PSZ17} bytes 小于内核 ${KSIZE} bytes，跳过 =="
-  fi
-fi
+# p17 保留给槽 B 过渡固件内核，不能同步写入目标内核
 
 echo "== 写 rootfs 到 p28（约${P28_GIB}GiB）=="
 case "$ROOTFS" in

@@ -512,6 +512,7 @@ jobs:
           ! grep -qE 'qca_nss_dp|qca_ssdk' "$MNT/usr/local/sbin/inextos-ax1800-network" || { echo "ERROR: network 脚本仍尝试 modprobe NSS"; exit 1; }
           ! grep -qE 'qca_nss_dp|qca_ssdk' "$MNT/usr/local/sbin/inextos-ax1800-wifi" || { echo "ERROR: wifi 脚本仍尝试 modprobe NSS"; exit 1; }
           grep -Fq 'P28_SIZE=$((N - P28_START - 33))' scripts/install-to-emmc.sh || { echo "ERROR: installer is not using dynamic p28 sizing"; exit 1; }
+          ! grep -q 'of=/dev/mmcblk0p17' scripts/install-to-emmc.sh || { echo "ERROR: installer must not overwrite p17 transition kernel"; exit 1; }
           ! grep -q 'gpt-backup.bin' scripts/install-to-emmc.sh || { echo "ERROR: installer still references fixed gpt-backup.bin"; exit 1; }
           grep -q '^/dev/mmcblk0p28 / ext4' "$MNT/etc/fstab" || { echo "ERROR: fstab root is not p28"; exit 1; }
           grep -q '^/dev/mmcblk0p26 none swap sw 0 0$' "$MNT/etc/fstab" || { echo "ERROR: fstab swap p26 missing"; exit 1; }
