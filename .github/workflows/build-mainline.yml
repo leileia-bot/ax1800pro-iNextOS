@@ -338,7 +338,7 @@ jobs:
           sudo chown root:root "$MNT/etc/fstab" "$MNT/etc/resolv.conf" 2>/dev/null || true
           # 主线硬件裁剪对应的用户态修复：禁用无硬件/不兼容单元、修复 udev/minidlna/rkmpp 探测
           sudo bash scripts/fix-mainline-rootfs.sh "$MNT"
-          sudo chown root:root "$MNT/usr/local/bin/ffmpeg" "$MNT/usr/bin/ffmpeg" "$MNT/etc/minidlna.conf" "$MNT/etc/udev/rules.d/10-wifi-disable-powermanagement.rules"
+          sudo chown -h root:root "$MNT/usr/local/bin/ffmpeg" "$MNT/usr/bin/ffmpeg" "$MNT/etc/minidlna.conf" "$MNT/etc/udev/rules.d/10-wifi-disable-powermanagement.rules"
           sudo cp scripts/install-to-emmc.sh "$MNT/root/install-to-emmc.sh"
           sudo chmod 755 "$MNT/root/install-to-emmc.sh"
 
