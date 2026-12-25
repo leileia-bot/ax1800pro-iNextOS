@@ -19,7 +19,7 @@
 |---|---|
 | 设备 | 京东云亚瑟 AX1800 Pro（IPQ6000 / IPQ6018，eMMC） |
 | 内核 | Linux 6.18.70（kernel.org longterm），arm64 defconfig 完整基线 + 裁剪/功能片段 |
-| 用户态 | iNextOS ARM64 原始 rootfs（Debian 13 trixie，含 DaeStudio 与 iNextOS 服务） |
+| 用户态 | iNextOS ARM64 原始 rootfs（Debian 13 trixie，已移除 DaeStudio 代理，含 iNextOS 服务） |
 | 默认管理地址 | `http://192.168.1.1` |
 | SSH | `root` / `root`（首次登录后请立即修改） |
 | 内核槽 | p16，64MiB；当前 FIT 约 20MB |
