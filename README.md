@@ -110,6 +110,7 @@ scripts/extract-rootfs.py              提取 rootfs
 scripts/cleanup-github.sh              发布后清理旧 Release / Tag / 工作流记录
 repartition/LAYOUT.txt                 GPT 分区布局说明
 docs/wifi-fix-2.5.0.1.md               WiFi 故障修复记录
+docs/inextos-issues-and-fixes.md       主线测试版问题与修复汇总
 ```
 
 ## 刷机与分区
