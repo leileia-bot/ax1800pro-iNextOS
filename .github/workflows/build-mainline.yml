@@ -336,6 +336,22 @@ jobs:
           sudo chown root:root "$MNT/etc" "$MNT/etc/systemd" "$MNT/etc/systemd/system" "$MNT/etc/ssh" "$MNT/etc/modules-load.d" 2>/dev/null || true
           sudo chown -R root:root "$MNT/etc/ssh" "$MNT/etc/systemd/system" "$MNT/etc/modules-load.d" "$MNT/etc/udev" "$MNT/etc/network" "$MNT/usr/local/sbin" 2>/dev/null || true
           sudo chown root:root "$MNT/etc/fstab" "$MNT/etc/resolv.conf" 2>/dev/null || true
+          sudo chown -R root:root "$MNT/etc/apt" 2>/dev/null || true
+          # 固定 WiFi 固件 2.5.0.1-03982：在 rootfs 内保存一份带 SHA256 清单的只读母本，
+          # 启动前（systemd-modules-load 之前）及 apt/dpkg 更新后自动恢复；
+          # 同时保存 hostapd 包装器母本，防止系统更新把它换回 Debian 原版。
+          MASTER="$MNT/usr/local/share/inextos-ax1800/wifi-fw-2.5.0.1-03982"
+          sudo rm -rf "$MASTER"
+          sudo mkdir -p "$MASTER"
+          sudo cp -a files/firmware/ath11k/IPQ6018/hw1.0/. "$MASTER/"
+          sudo chown -R root:root "$MASTER"
+          sudo find "$MASTER" -type f -exec chmod 0644 {} +
+          (cd "$MASTER" && sudo sh -c 'sha256sum q6_fw.* m3_fw.* board-2.bin Notice.txt > SHA256SUMS')
+          sudo chown root:root "$MASTER/SHA256SUMS"
+          sudo chmod 0644 "$MASTER/SHA256SUMS"
+          (cd "$MASTER" && sha256sum -c SHA256SUMS >/dev/null)
+          echo "pinned WiFi firmware master + SHA256SUMS installed"
+
           # 主线硬件裁剪对应的用户态修复：禁用无硬件/不兼容单元、修复 udev/minidlna/rkmpp 探测
           sudo bash scripts/fix-mainline-rootfs.sh "$MNT"
           sudo chown -h root:root "$MNT/usr/local/bin/ffmpeg" "$MNT/usr/bin/ffmpeg" "$MNT/etc/minidlna.conf" "$MNT/etc/udev/rules.d/10-wifi-disable-powermanagement.rules"
@@ -365,6 +381,12 @@ jobs:
           sudo chmod 755 "$MNT/usr/local/sbin/inextos-ax1800-hostapd"
           sudo chmod 755 "$MNT/usr/local/sbin/switch-bootslot-inextos.py"
           sudo install -m 755 "$MNT/usr/local/sbin/inextos-ax1800-hostapd" "$MNT/usr/sbin/hostapd"
+          sudo install -D -m 0755 "$MNT/usr/local/sbin/inextos-ax1800-hostapd" "$MNT/usr/local/share/inextos-ax1800/hostapd-wrapper"
+          # 在 systemd-modules-load 之前恢复固定 WiFi 固件，避免升级后的 2.7/2.8 固件被 ath11k 在开机时先加载。
+          sudo chmod 755 "$MNT/usr/local/sbin/inextos-ax1800-wifi-fw-restore"
+          sudo mkdir -p "$MNT/etc/systemd/system/sysinit.target.wants"
+          sudo ln -sfn /etc/systemd/system/inextos-ax1800-wifi-fw-restore.service \
+            "$MNT/etc/systemd/system/sysinit.target.wants/inextos-ax1800-wifi-fw-restore.service"
           echo "hostapd band/HE wrapper + native Debian hostapd installed"
 
           # SSH：预置 host key 并确保 ssh.service 开机自启（root 密码在下面设为 root）
@@ -461,6 +483,26 @@ jobs:
             test "$(sudo sha256sum "$fwdir/q6_fw.b03" | awk '{print $1}')" = "ecb4df2f80d83562e409dc07ff6f9222d82ddde7858919e5e9d02c45a5a6c9e8" || { echo "ERROR: WiFi q6 firmware is not verified 2.5.0.1-03982 in $fwdir"; exit 1; }
             test "$(sudo sha256sum "$fwdir/m3_fw.b02" | awk '{print $1}')" = "34f31309c99d4a9068f4e632fdfc83eebe21544b1bd6d69b8667fe6619d57884" || { echo "ERROR: WiFi m3 firmware is not verified 2.5.0.1-03982 in $fwdir"; exit 1; }
           done
+          # 固定固件恢复机制：母本、开机早期恢复、apt 钩子与 hostapd 包装器恢复
+          test -s "$MASTER/SHA256SUMS" || { echo "ERROR: missing pinned firmware SHA256SUMS"; exit 1; }
+          (cd "$MASTER" && sha256sum -c SHA256SUMS >/dev/null) || { echo "ERROR: pinned firmware master checksum mismatch"; exit 1; }
+          test -x "$MNT/usr/local/sbin/inextos-ax1800-wifi-fw-restore" || { echo "ERROR: missing WiFi firmware restore script"; exit 1; }
+          test -L "$MNT/etc/systemd/system/sysinit.target.wants/inextos-ax1800-wifi-fw-restore.service" || { echo "ERROR: WiFi firmware restore service not enabled"; exit 1; }
+          grep -q '^Before=systemd-modules-load.service' "$MNT/etc/systemd/system/inextos-ax1800-wifi-fw-restore.service" || { echo "ERROR: restore service must run before systemd-modules-load"; exit 1; }
+          grep -q 'inextos-ax1800-wifi-fw-restore' "$MNT/etc/apt/apt.conf.d/99inextos-ax1800-wifi-restore" || { echo "ERROR: apt hook does not call WiFi restore"; exit 1; }
+          test -x "$MNT/usr/local/share/inextos-ax1800/hostapd-wrapper" || { echo "ERROR: missing hostapd wrapper master"; exit 1; }
+          R1=$(grep -n 'inextos-ax1800-wifi-fw-restore' "$MNT/usr/local/sbin/inextos-ax1800-wifi" | head -1 | cut -d: -f1)
+          Q1=$(grep -n 'modprobe qrtr-smd' "$MNT/usr/local/sbin/inextos-ax1800-wifi" | head -1 | cut -d: -f1)
+          [ -n "$R1" ] && [ -n "$Q1" ] && [ "$R1" -lt "$Q1" ] || { echo "ERROR: wifi script must restore firmware before loading drivers"; exit 1; }
+          # 离线自测：破坏固件与 hostapd 包装器后运行恢复脚本，必须恢复为母本并再次运行无写入。
+          sudo sh -c 'printf bad > "$1/lib/firmware/IPQ6018/q6_fw.b03"; rm -f "$1/lib/firmware/IPQ6018/board-2.bin"; printf "#!/bin/sh\n" > "$1/usr/sbin/hostapd"' _ "$MNT"
+          sudo env INEXTOS_ROOT="$MNT" "$MNT/usr/local/sbin/inextos-ax1800-wifi-fw-restore" > /tmp/wifi-restore-test.log
+          grep -q 'restored 3 WiFi file(s)' /tmp/wifi-restore-test.log || { echo "ERROR: restore self-test did not restore expected files"; cat /tmp/wifi-restore-test.log; exit 1; }
+          sudo cmp "$MNT/lib/firmware/IPQ6018/q6_fw.b03" "$MASTER/q6_fw.b03"
+          sudo cmp "$MNT/lib/firmware/IPQ6018/board-2.bin" "$MASTER/board-2.bin"
+          sudo cmp "$MNT/usr/sbin/hostapd" "$MNT/usr/local/share/inextos-ax1800/hostapd-wrapper"
+          sudo env INEXTOS_ROOT="$MNT" "$MNT/usr/local/sbin/inextos-ax1800-wifi-fw-restore" | grep -q 'OK' || { echo "ERROR: restore self-test second run not clean"; exit 1; }
+          sudo rm -f "$MNT/var/log/inextos-ax1800-wifi-fw-restore.log"
           test -x "$MNT/usr/local/sbin/inextos-ax1800-wifi" || { echo "ERROR: missing wifi init script"; exit 1; }
           test -x "$MNT/usr/local/sbin/inextos-ax1800-hostapd" || { echo "ERROR: missing hostapd band/HE wrapper"; exit 1; }
           test -x "$MNT/usr/sbin/hostapd.real" || { echo "ERROR: missing native Debian hostapd binary"; exit 1; }
@@ -610,6 +652,7 @@ jobs:
           - 板级适配：应用 134 个 OpenWrt qualcommax 补丁 + 24 个 generic pending-6.18 补丁 + 7 个 backport 补丁（含 830 系列 WCSS secure PIL 与 ath11k 840–844），叠加 qualcommax/files 驱动（EDMA/PPE/PCS uniphy 等）、亚瑟 ipq6000-re-ss-01 DTS（物理 LAN1=lan1、LAN2=lan2、LAN3=lan3、WAN=wan）
           - 用户态：完整保留 iNextOS ARM64 Debian 13 trixie rootfs + DaeStudio（${DAESTUDIO_VERSION}）+ 本仓库 rootfs overlay，根分区首次启动扩展
           - 无线：cfg80211/mac80211/ath/ath11k/ath11k_ahb/ath11k_pci/wcn36xx/qcom_q6v5_wcss_sec（及 pci-pwrctrl-pwrseq）编译为模块（rootfs 挂载后加载），配合已验证的 IPQ6018 2.5.0.1-03982 固件与 board-2.bin，保留原生 Debian hostapd 包装
+          - WiFi 防覆盖：rootfs 内置 2.5.0.1-03982 固件与 hostapd 包装器母本及 SHA256 清单，开机在 systemd-modules-load 前、ath11k 加载前及 apt/dpkg 更新后自动恢复
           - L2TP：内核启用 L2TP/L2TPv3/L2TP_ETH/L2TP_IP/PPPoL2TP；用户态保留 accel-ppp 与 RoceOS L2TP 服务
           - 硬件/服务适配：禁用与内核解压区重叠的 NSS 保留内存节点；关闭无硬件的 IPMI、QCOM QSEECOM、ALSA/console-setup、roceos-ai(RK3588 NPU)、ttyFIQ0；ffmpeg 过滤 rkmpp 探测走软件路径；minidlna 绑定 br-lan1；NFS/strongSwan/ModemManager/USB serial/roceos-vision 保留
           - 单刷内核：如设备已有本版本 rootfs，可只刷 p16 的 inextos-kernel.itb，并解压 inextos-modules-${KERNEL_VERSION}.tar.gz 到 / 后执行 depmod -a ${KERNEL_VERSION}

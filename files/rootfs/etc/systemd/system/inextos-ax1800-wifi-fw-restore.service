@@ -1,0 +1,14 @@
+[Unit]
+Description=Restore pinned IPQ6018 WiFi firmware 2.5.0.1-03982 and hostapd wrapper
+DefaultDependencies=no
+After=systemd-remount-fs.service
+Before=systemd-modules-load.service inextos-ax1800-cal.service
+ConditionPathExists=/usr/local/share/inextos-ax1800/wifi-fw-2.5.0.1-03982/SHA256SUMS
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=-/usr/local/sbin/inextos-ax1800-wifi-fw-restore
+
+[Install]
+WantedBy=sysinit.target

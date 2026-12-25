@@ -1,0 +1,2 @@
+// Restore pinned AX1800 Pro WiFi firmware and hostapd wrapper after any dpkg run.
+DPkg::Post-Invoke { "/usr/local/sbin/inextos-ax1800-wifi-fw-restore >>/var/log/inextos-ax1800-wifi-fw-restore.log 2>&1 || true"; };

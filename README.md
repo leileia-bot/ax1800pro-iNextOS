@@ -20,7 +20,7 @@
 | 设备 | 京东云亚瑟 AX1800 Pro（IPQ6000 / IPQ6018，eMMC） |
 | 内核 | Linux 6.18.70（kernel.org longterm），arm64 defconfig 完整基线 + 裁剪/功能片段 |
 | 用户态 | iNextOS ARM64 原始 rootfs（Debian 13 trixie，含 DaeStudio 与 iNextOS 服务） |
-| 默认管理地址 | `http://192.168.1.1` |
+| 默认管理地址 | 初始化完成后 `http://192.168.1.1`；恢复出厂设置后可能变为 RoceOS 默认 `http://192.168.100.1` |
 | SSH | `root` / `root`（首次登录后请立即修改） |
 | 内核槽 | p16，64MiB；当前 FIT 约 20MB |
 | rootfs 分区 | p29，按 eMMC 实际容量自适应（256G 机型约 223.48GiB） |
@@ -44,6 +44,7 @@
 - 叠加 `files/kernel/` 驱动（QCA EDMA、PPE、PCS uniphy 等）与 `files/dts/ipq6000-re-ss-01.dts`。
 - DTS 修正物理端口标签：`port@2=lan3`、`port@4=lan1`，使物理 LAN1=`lan1`、LAN2=`lan2`、LAN3=`lan3`、WAN=`wan`。
 - WiFi 固件固定为 `WLAN.HK.2.5.0.1-03982`，配合 ath11k 的 FW memory mode / coldboot / M3 dump / WMM 兼容补丁，构建时校验固件哈希；详细记录见 [`docs/wifi-fix-2.5.0.1.md`](docs/wifi-fix-2.5.0.1.md)。
+- 防系统更新覆盖：rootfs 内置 2.5.0.1-03982 固件只读母本与 SHA256 清单，开机在 `systemd-modules-load` 前、ath11k 加载前及 apt/dpkg 更新后自动恢复；同时恢复 `/usr/sbin/hostapd` 包装器，避免更新把固件换回 2.7/2.8 或覆盖 hostapd 修复。
 
 ### 保留的服务
 

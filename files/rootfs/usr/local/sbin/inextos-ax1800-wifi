@@ -6,6 +6,10 @@ mkdir -p /var/log
 exec >>"$LOG" 2>&1
 
 echo "[$(date '+%F %T')] ===== inextos-ax1800-wifi start ====="
+# 防御性恢复：即使模块已被提前加载/系统更新覆盖，也在拉起 ath11k 前恢复固定固件与 hostapd 包装器。
+if [ -x /usr/local/sbin/inextos-ax1800-wifi-fw-restore ]; then
+  /usr/local/sbin/inextos-ax1800-wifi-fw-restore 2>&1 || true
+fi
 # ath11k 的 QMI 依赖 QRTR SMD 传输；缺失时驱动会卡在 QMI 等待且不会创建 phy。
 modprobe qrtr-smd 2>&1 || true
 modprobe qcom_q6v5_wcss_sec 2>&1 || true
