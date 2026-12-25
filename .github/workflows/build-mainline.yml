@@ -243,6 +243,46 @@ jobs:
           path: inext-cache/inext-src.img.xz
           key: ${{ env.INEXT_CACHE_KEY }}
 
+      - name: Fetch latest DaeStudio ARM64 offline bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" \
+            https://api.github.com/repos/skylink9119/DaeStudio/releases/latest -o /tmp/daestudio-release.json
+          DAESTUDIO_VERSION=$(jq -r '.tag_name // empty' /tmp/daestudio-release.json)
+          ASSET_URL=$(jq -r '.assets[]? | select(.name == "daed-next-offline-arm64.run") | .browser_download_url' /tmp/daestudio-release.json | head -1)
+          ASSET_DIGEST=$(jq -r '.assets[]? | select(.name == "daed-next-offline-arm64.run") | .digest // empty' /tmp/daestudio-release.json | head -1)
+          [ -n "$DAESTUDIO_VERSION" ] && [ -n "$ASSET_URL" ] || { echo "ERROR: DaeStudio 最新 Release 缺少 ARM64 离线包"; exit 1; }
+          echo "DAESTUDIO_VERSION=${DAESTUDIO_VERSION}" >> "$GITHUB_ENV"
+          echo "DaeStudio latest release: ${DAESTUDIO_VERSION}"
+          curl -fL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
+            -o daed-next-offline-arm64.run "$ASSET_URL"
+          if [ -n "$ASSET_DIGEST" ]; then
+            echo "${ASSET_DIGEST#sha256:}  daed-next-offline-arm64.run" | sha256sum -c -
+          else
+            echo "WARN: Release API 未提供 digest，仅完成 HTTPS 下载" >&2
+          fi
+          rm -rf daestudio-pkg && mkdir -p daestudio-pkg
+          python3 - <<'PY'
+          import gzip, io, pathlib, tarfile
+          b = pathlib.Path("daed-next-offline-arm64.run").read_bytes()
+          marker = b"__ARCHIVE_BELOW__\n"
+          i = b.rfind(marker)
+          assert i > 0, "missing archive marker"
+          raw = gzip.decompress(b[i + len(marker):])
+          with tarfile.open(fileobj=io.BytesIO(raw)) as tf:
+              tf.extractall("daestudio-pkg")
+          PY
+          P=daestudio-pkg/daed-next-install
+          test -x "$P/daed-next-linux-arm64"
+          test -x "$P/runtime/dae-linux-arm64"
+          test -s "$P/runtime/geoip.dat"
+          test -s "$P/runtime/geosite.dat"
+          file "$P/daed-next-linux-arm64" | grep -q 'ARM aarch64'
+          file "$P/runtime/dae-linux-arm64" | grep -q 'ARM aarch64'
+          echo "DaeStudio ${DAESTUDIO_VERSION} arm64 bundle verified"
+
       - name: Prepare iNextOS rootfs
         run: |
           set -e
@@ -251,16 +291,7 @@ jobs:
           sudo mount -o loop rootfs-src.ext4 "$MNT"
           trap 'sudo umount "$MNT" 2>/dev/null || true' EXIT
 
-          # 纯净底座：移除 iNextOS 原始 rootfs 可能自带的 DaeStudio / dae 组件；内核、模块、固件与其余系统组件完整保留
-          for p in usr/local/bin/daed-next usr/bin/dae usr/share/dae usr/share/daestudio usr/share/doc/daed-next \
-                   etc/dae var/log/dae etc/init.d/dae etc/config/dae etc/config/daestudio \
-                   etc/systemd/system/dae.service etc/systemd/system/daed-next.service \
-                   usr/lib/systemd/system/dae.service usr/lib/systemd/system/daed-next.service; do
-            sudo rm -rf "$MNT/$p"
-          done
-          sudo find "$MNT/etc/systemd/system" -type l \( -name 'dae.service' -o -name 'daed-next.service' \) -delete 2>/dev/null || true
-
-          # 完整保留 iNextOS 原始 rootfs（p29 有约 223.48GiB，空间充足）；全量主线内核与模块支持不裁剪
+          # 完整保留 iNextOS 原始 rootfs，不再裁剪任何组件（p29 有约 223.48GiB，空间充足）
           sudo mkdir -p "$MNT/lib/modules/${KERNEL_VERSION}" "$MNT/lib/firmware" "$MNT/etc/modules-load.d"
 
           # 拷贝新内核模块、固件与 modules-load
@@ -311,7 +342,17 @@ jobs:
           sudo cp scripts/install-to-emmc.sh "$MNT/root/install-to-emmc.sh"
           sudo chmod 755 "$MNT/root/install-to-emmc.sh"
 
-          # DaeStudio 已整体移除：不安装面板、dae 内核或任何代理插件，overlay 也不再包含 dae/daed-next 服务
+          # DaeStudio：面板 + dae 内核 + GeoIP/GeoSite
+          DS=daestudio-pkg/daed-next-install
+          sudo install -D -m 0755 "$DS/daed-next-linux-arm64" "$MNT/usr/local/bin/daed-next"
+          sudo install -D -m 0755 "$DS/runtime/dae-linux-arm64" "$MNT/usr/bin/dae"
+          sudo install -D -m 0644 "$DS/runtime/geoip.dat" "$MNT/usr/share/dae/geoip.dat"
+          sudo install -D -m 0644 "$DS/runtime/geosite.dat" "$MNT/usr/share/dae/geosite.dat"
+          sudo install -D -m 0644 "$DS/LICENSE" "$MNT/usr/share/doc/daed-next/LICENSE"
+          sudo install -D -m 0644 "$DS/runtime/CORE-NOTICE.txt" "$MNT/usr/share/doc/daed-next/CORE-NOTICE.txt"
+          sudo install -D -m 0755 "$DS/uninstall.sh" "$MNT/usr/share/daestudio/uninstall.sh"
+          sudo mkdir -p "$MNT/etc/dae/daed-next" "$MNT/var/log/dae"
+          sudo chmod 0755 "$MNT/etc/dae" "$MNT/etc/dae/daed-next" "$MNT/var/log/dae"
 
           # hostapd：保留 iNextOS 自带 Debian hostapd 为 hostapd.real；
           # 外层 /usr/sbin/hostapd 仅做频段迁移、频宽与 5GHz AX HE 参数补齐。
@@ -468,7 +509,7 @@ jobs:
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/inextos-ax1800-download.service" || { echo "ERROR: download partition service not enabled"; exit 1; }
           grep -q 'mmcblk0p28' "$MNT/usr/local/sbin/inextos-ax1800-download" || { echo "ERROR: download script not using p28"; exit 1; }
           ! grep -q 'mmcblk0p27' "$MNT/usr/local/sbin/inextos-ax1800-download" || { echo "ERROR: download script still using p27"; exit 1; }
-          ! grep -qE 'qca_nss_dp|qca_ssdk' "$MNT/etc/modules-load.d/openwrt.conf" || { echo "ERROR: modules-load 仍包含 NSS 模块（会与主线内核网络/eBPF 冲突）"; exit 1; }
+          ! grep -qE 'qca_nss_dp|qca_ssdk' "$MNT/etc/modules-load.d/openwrt.conf" || { echo "ERROR: modules-load 仍包含 NSS 模块（会与 dae eBPF 冲突）"; exit 1; }
           ! grep -qE 'qca_nss_dp|qca_ssdk' "$MNT/usr/local/sbin/inextos-ax1800-network" || { echo "ERROR: network 脚本仍尝试 modprobe NSS"; exit 1; }
           ! grep -qE 'qca_nss_dp|qca_ssdk' "$MNT/usr/local/sbin/inextos-ax1800-wifi" || { echo "ERROR: wifi 脚本仍尝试 modprobe NSS"; exit 1; }
           grep -Fq 'P29_SIZE=$((N - P29_START - 33))' scripts/install-to-emmc.sh || { echo "ERROR: installer is not using dynamic p29 sizing"; exit 1; }
@@ -479,15 +520,13 @@ jobs:
           grep -q '^/dev/mmcblk0p26 none swap sw 0 0$' "$MNT/etc/fstab" || { echo "ERROR: fstab swap p26 missing"; exit 1; }
           grep -q '^CONFIG_CMDLINE="root=/dev/mmcblk0p29 rootfstype=ext4 rootwait rw console=ttyMSM0,115200n8"$' kernel.config || { echo "ERROR: kernel cmdline not p29"; exit 1; }
           grep -q 'mmcblk0p29' "$MNT/usr/local/sbin/inextos-ax1800-growroot" || { echo "ERROR: growroot not using p29"; exit 1; }
-          for p in usr/local/bin/daed-next usr/bin/dae usr/share/dae usr/share/daestudio usr/share/doc/daed-next \
-                   etc/dae var/log/dae etc/init.d/dae etc/config/dae etc/config/daestudio \
-                   etc/systemd/system/dae.service etc/systemd/system/daed-next.service \
-                   usr/lib/systemd/system/dae.service usr/lib/systemd/system/daed-next.service; do
-            if sudo test -e "$MNT/$p" || sudo test -L "$MNT/$p"; then echo "ERROR: DaeStudio component still present: $p"; exit 1; fi
-          done
-          for unit in dae.service daed-next.service; do
-            if sudo find "$MNT/etc/systemd/system" -type l -name "$unit" 2>/dev/null | grep -q .; then echo "ERROR: DaeStudio unit still enabled: $unit"; exit 1; fi
-          done
+          test -x "$MNT/usr/local/bin/daed-next" || { echo "ERROR: missing daed-next binary"; exit 1; }
+          test -x "$MNT/usr/bin/dae" || { echo "ERROR: missing dae core"; exit 1; }
+          test -s "$MNT/usr/share/dae/geoip.dat" || { echo "ERROR: missing geoip.dat"; exit 1; }
+          test -s "$MNT/usr/share/dae/geosite.dat" || { echo "ERROR: missing geosite.dat"; exit 1; }
+          test -L "$MNT/etc/systemd/system/multi-user.target.wants/daed-next.service" || { echo "ERROR: daed-next service not enabled"; exit 1; }
+          test -L "$MNT/etc/systemd/system/multi-user.target.wants/dae.service" || { echo "ERROR: dae service not enabled"; exit 1; }
+          grep -q ':2023' "$MNT/etc/systemd/system/daed-next.service" || { echo "ERROR: daed-next port not 2023"; exit 1; }
           test -x "$MNT/usr/local/sbin/inextos-ax1800-wifi-seed" || { echo "ERROR: missing wifi seed script"; exit 1; }
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/inextos-ax1800-wifi.service" || { echo "ERROR: wifi service not enabled"; exit 1; }
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/inextos-ax1800-wifi-seed.service" || { echo "ERROR: wifi seed service not enabled"; exit 1; }
@@ -519,9 +558,12 @@ jobs:
           grep -q '|| true' "$MNT/etc/udev/rules.d/10-wifi-disable-powermanagement.rules" || { echo "ERROR: wlan power_save udev 规则未容错"; exit 1; }
 
           # 清理上游 rootfs 残留的日志、缓存、历史记录和运行时状态，避免新固件夹带旧日志或旧数据。
-          sudo find "$MNT/var/log" -mindepth 1 -maxdepth 1 ! -name journal -exec rm -rf {} +
-          sudo mkdir -p "$MNT/var/log/journal"
+          # 保留 /var/log/dae（DaeStudio 运行时日志目录），但清空其中旧内容。
+          sudo find "$MNT/var/log" -mindepth 1 -maxdepth 1 ! -name journal ! -name dae -exec rm -rf {} +
+          sudo mkdir -p "$MNT/var/log/journal" "$MNT/var/log/dae"
+          sudo chmod 0755 "$MNT/var/log/dae"
           sudo find "$MNT/var/log/journal" -mindepth 1 -delete
+          sudo find "$MNT/var/log/dae" -mindepth 1 -delete
           for d in tmp var/tmp run var/cache var/backups var/lib/apt/lists \
                    opt/roceos/logs opt/roceos/data storage; do
             if [ -d "$MNT/$d" ]; then
@@ -539,8 +581,13 @@ jobs:
           printf '%s\n' "$(date -u '+%Y-%m-%d %H:%M:%S')" | sudo tee "$MNT/etc/fake-hwclock.data" >/dev/null
 
           # 断言清理结果
-          if [ -d "$MNT/var/log" ] && [ -n "$(sudo find "$MNT/var/log" -mindepth 1 -maxdepth 1 ! -name journal -print -quit)" ]; then
+          if [ -d "$MNT/var/log" ] && [ -n "$(sudo find "$MNT/var/log" -mindepth 1 -maxdepth 1 ! -name journal ! -name dae -print -quit)" ]; then
             echo "ERROR: 清理后仍有残留: var/log"
+            exit 1
+          fi
+          test -d "$MNT/var/log/dae" || { echo "ERROR: /var/log/dae 目录缺失"; exit 1; }
+          if [ -n "$(sudo find "$MNT/var/log/dae" -mindepth 1 -print -quit)" ]; then
+            echo "ERROR: 清理后仍有残留: var/log/dae"
             exit 1
           fi
           for d in var/log/journal tmp var/tmp run var/cache var/backups \
@@ -590,6 +637,7 @@ jobs:
             echo "inextos_version=${INEXT_VERSION}"
             echo "inextos_file=${INEXT_FILENAME}"
             echo "inextos_file_mtime=${INEXT_FILE_MTIME}"
+            echo "daestudio_version=${DAESTUDIO_VERSION}"
           } > release/build-versions.txt
           (cd release && sha256sum * > sha256sums.txt)
           ls -lh release
@@ -603,7 +651,7 @@ jobs:
           - 内核源码：主线 Linux ${KERNEL_VERSION}（kernel.org longterm），使用 arm64 主线官方 defconfig 基线 + 裁剪/功能片段
           - 启动修复：FIT load/entry 固定为 0x40200000，避开 0x44000000 U-Boot 槽缓冲；构建门禁要求未压缩 Image < 62MiB、FIT load/entry = 0x40200000、FIT < 64MiB（p16 槽）
           - 板级适配：应用 134 个 OpenWrt qualcommax 补丁 + 24 个 generic pending-6.18 补丁 + 7 个 backport 补丁（含 830 系列 WCSS secure PIL 与 ath11k 840–844），叠加 qualcommax/files 驱动（EDMA/PPE/PCS uniphy 等）、亚瑟 ipq6000-re-ss-01 DTS（物理 LAN1=lan1、LAN2=lan2、LAN3=lan3、WAN=wan）
-          - 用户态：完整保留 iNextOS ARM64 Debian 13 trixie rootfs（已移除 DaeStudio 代理与相关插件，保持纯净底座与全量内核/kmod 支持）+ 本仓库 rootfs overlay，根分区首次启动扩展
+          - 用户态：完整保留 iNextOS ARM64 Debian 13 trixie rootfs + DaeStudio（${DAESTUDIO_VERSION}）+ 本仓库 rootfs overlay，根分区首次启动扩展
           - 无线：cfg80211/mac80211/ath/ath11k/ath11k_ahb/ath11k_pci/wcn36xx/qcom_q6v5_wcss_sec（及 pci-pwrctrl-pwrseq）编译为模块（rootfs 挂载后加载），配合已验证的 IPQ6018 2.5.0.1-03982 固件与 board-2.bin，保留原生 Debian hostapd 包装
           - L2TP：内核启用 L2TP/L2TPv3/L2TP_ETH/L2TP_IP/PPPoL2TP；用户态保留 accel-ppp 与 RoceOS L2TP 服务
           - 硬件/服务适配：禁用与内核解压区重叠的 NSS 保留内存节点；关闭无硬件的 IPMI、QCOM QSEECOM、ALSA/console-setup、roceos-ai(RK3588 NPU)、ttyFIQ0；ffmpeg 过滤 rkmpp 探测走软件路径；minidlna 绑定 br-lan1；NFS/strongSwan/ModemManager/USB serial/roceos-vision 保留
