@@ -517,6 +517,41 @@ jobs:
           test "$(readlink "$MNT/usr/bin/ffmpeg" 2>/dev/null)" = "/usr/local/bin/ffmpeg" || { echo "ERROR: /usr/bin/ffmpeg 未指向 rkmpp 包装器"; exit 1; }
           bash -n "$MNT/usr/local/bin/ffmpeg"
           grep -q '|| true' "$MNT/etc/udev/rules.d/10-wifi-disable-powermanagement.rules" || { echo "ERROR: wlan power_save udev 规则未容错"; exit 1; }
+
+          # 清理上游 rootfs 残留的日志、缓存、历史记录和运行时状态，避免新固件夹带旧日志或旧数据。
+          sudo find "$MNT/var/log" -mindepth 1 -maxdepth 1 ! -name journal -exec rm -rf {} +
+          sudo mkdir -p "$MNT/var/log/journal"
+          sudo find "$MNT/var/log/journal" -mindepth 1 -delete
+          for d in tmp var/tmp run var/cache var/backups var/lib/apt/lists \
+                   opt/roceos/logs opt/roceos/data storage; do
+            if [ -d "$MNT/$d" ]; then
+              sudo find "$MNT/$d" -mindepth 1 -delete
+            fi
+          done
+          sudo rm -rf "$MNT/root/.cache" "$MNT"/root/.*history "$MNT/root/.wget-hsts" "$MNT/root/.python_history"
+          for h in "$MNT"/home/*; do
+            [ -d "$h" ] || continue
+            sudo rm -rf "$h/.cache" "$h"/.*history "$h/.wget-hsts" "$h/.python_history"
+          done
+
+          # AX1800 Pro 没有 RTC；fake-hwclock 会在首启时恢复 /etc/fake-hwclock.data 里的旧时间。
+          # 重置为本次构建 UTC 时间，避免新固件首启日志回退到旧日期（例如 12-07）。
+          printf '%s\n' "$(date -u '+%Y-%m-%d %H:%M:%S')" | sudo tee "$MNT/etc/fake-hwclock.data" >/dev/null
+
+          # 断言清理结果
+          if [ -d "$MNT/var/log" ] && [ -n "$(sudo find "$MNT/var/log" -mindepth 1 -maxdepth 1 ! -name journal -print -quit)" ]; then
+            echo "ERROR: 清理后仍有残留: var/log"
+            exit 1
+          fi
+          for d in var/log/journal tmp var/tmp run var/cache var/backups \
+                   var/lib/apt/lists opt/roceos/logs opt/roceos/data storage; do
+            if [ -d "$MNT/$d" ] && [ -n "$(sudo find "$MNT/$d" -mindepth 1 -maxdepth 1 -print -quit)" ]; then
+              echo "ERROR: 清理后仍有残留: $d"
+              exit 1
+            fi
+          done
+          test -s "$MNT/etc/fake-hwclock.data" || { echo "ERROR: fake-hwclock.data 缺失"; exit 1; }
+          echo "runtime logs/caches cleared; fake-hwclock=$(cat "$MNT/etc/fake-hwclock.data") UTC"
           echo "rootfs prepared; size:"
           sudo du -sh "$MNT"
 
