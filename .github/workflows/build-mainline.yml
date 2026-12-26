@@ -647,18 +647,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
-          NOTES="iNextOS ARM64（${INEXT_VERSION} / ${INEXT_FILENAME}）适配京东云亚瑟 AX1800 Pro（IPQ6000，eMMC）—— **ax1800pro-iNextOS 主线测试版**（使用 kernel.org 主线 Linux ${KERNEL_VERSION}，不依赖 OpenWrt 内核构建系统，只应用 OpenWrt qualcommax 板级驱动补丁集与固定 DTS；实验性质）
-          - 内核源码：主线 Linux ${KERNEL_VERSION}（kernel.org longterm），使用 arm64 主线官方 defconfig 基线 + 裁剪/功能片段
-          - 启动修复：FIT load/entry 固定为 0x40200000，避开 0x44000000 U-Boot 槽缓冲；构建门禁要求未压缩 Image < 62MiB、FIT load/entry = 0x40200000、FIT < 64MiB（p16 槽）
-          - 板级适配：应用 134 个 OpenWrt qualcommax 补丁 + 24 个 generic pending-6.18 补丁 + 7 个 backport 补丁（含 830 系列 WCSS secure PIL 与 ath11k 840–844），叠加 qualcommax/files 驱动（EDMA/PPE/PCS uniphy 等）、亚瑟 ipq6000-re-ss-01 DTS（物理 LAN1=lan1、LAN2=lan2、LAN3=lan3、WAN=wan）
-          - 用户态：完整保留 iNextOS ARM64 Debian 13 trixie rootfs + DaeStudio（${DAESTUDIO_VERSION}）+ 本仓库 rootfs overlay，根分区首次启动扩展
-          - 无线：cfg80211/mac80211/ath/ath11k/ath11k_ahb/ath11k_pci/wcn36xx/qcom_q6v5_wcss_sec（及 pci-pwrctrl-pwrseq）编译为模块（rootfs 挂载后加载），配合已验证的 IPQ6018 2.5.0.1-03982 固件与 board-2.bin，保留原生 Debian hostapd 包装
-          - L2TP：内核启用 L2TP/L2TPv3/L2TP_ETH/L2TP_IP/PPPoL2TP；用户态保留 accel-ppp 与 RoceOS L2TP 服务
-          - 硬件/服务适配：禁用与内核解压区重叠的 NSS 保留内存节点；关闭无硬件的 IPMI、QCOM QSEECOM、ALSA/console-setup、roceos-ai(RK3588 NPU)、ttyFIQ0；ffmpeg 过滤 rkmpp 探测走软件路径；minidlna 绑定 br-lan1；NFS/strongSwan/ModemManager/USB serial/roceos-vision 保留
-          - 单刷内核：如设备已有本版本 rootfs，可只刷 p16 的 inextos-kernel.itb，并解压 inextos-modules-${KERNEL_VERSION}.tar.gz 到 / 后执行 depmod -a ${KERNEL_VERSION}
-          - 网络：QCOM_EDMA / QCOM_80211AX_PPE / PCS_QCA_UNIPHY / NET_DSA 编入主线内核，首次启动按 iNextOS 原流程接管板级网络脚本
-          - 安装：统一使用 ax1800pro-transition 过渡固件安装器，只写 p16+p29 并保留槽 B 与 p18/p27/p28；管理地址 http://192.168.1.1，SSH root 密码：root
-          - 注意：主线测试版为实验性质，如遇驱动/网络/WiFi 异常请保留日志继续迭代；亚瑟 512MB/1GB RAM 下 iNextOS 运行仍偏紧。"
+          NOTES="iNextOS ARM64（${INEXT_VERSION} / ${INEXT_FILENAME}）适配京东云亚瑟 AX1800 Pro（IPQ6000，eMMC）—— **ax1800pro-iNextOS 主线测试版**（主线 Linux ${KERNEL_VERSION}，实验性质）
+
+          - 用户态：完整 iNextOS ARM64 Debian 13 trixie rootfs + DaeStudio（${DAESTUDIO_VERSION}）+ 本仓库 rootfs overlay；首次启动自动扩展 p29。
+          - 内核与板级：主线 Linux ${KERNEL_VERSION} + OpenWrt qualcommax 板级补丁与亚瑟 DTS；端口映射 LAN1=lan1、LAN2=lan2、LAN3=lan3、WAN=wan；ath11k WiFi 2.5.0.1-03982 实测可用。
+          - 启动门禁：FIT load/entry 固定 0x40200000，未压缩 Image < 62MiB，FIT < 64MiB（p16 槽）。
+          - 安装与刷写：统一使用 ax1800pro-transition 过渡固件安装器，只写 p16+p29 并保留槽 B 与 p18/p27/p28；详细步骤见 [README.md](https://github.com/leileia-bot/ax1800pro-iNextOS/blob/main/README.md)。
+          - 单刷内核：已有本版本 rootfs 时可只刷 p16 的 inextos-kernel.itb，并解压 inextos-modules-${KERNEL_VERSION}.tar.gz 到 / 后执行 depmod -a ${KERNEL_VERSION}。
+          - 管理地址 http://192.168.1.1，SSH root 密码 root；实验性测试版，异常请保留日志。详细改动见 [CHANGELOG.md](https://github.com/leileia-bot/ax1800pro-iNextOS/blob/main/CHANGELOG.md)。"
           gh release create "$RELEASE_TAG" release/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "iNextOS AX1800 Pro 主线内核测试版 $RELEASE_TAG" \

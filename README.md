@@ -5,13 +5,14 @@
 目标是不依赖 OpenWrt 内核构建体系，直接用 kernel.org 主线 Linux 6.18 稳定版启动 iNextOS（Debian 13 trixie 用户态），只把 OpenWrt qualcommax 的板级驱动补丁作为静态输入。
 
 > GitHub 仓库：[`leileia-bot/ax1800pro-iNextOS`](https://github.com/leileia-bot/ax1800pro-iNextOS)；项目展示名称统一为 **ax1800pro-iNextOS 主线测试版**。旧地址 `ax1800pro-iNextOS-mainline` 会自动跳转。
+>
+> 详细改动、故障修复与维护记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 当前状态
 
-- **可启动**：已定位并修复启动约 8 秒循环重启问题。
-- **循环重启根因**：全量内核配置下未压缩 `Image` 约 58MB，旧 FIT 加载地址 `0x41000000` 距 U-Boot 槽缓冲 `0x44000000` 仅 48MiB，解压尾部会覆盖槽缓冲。现 FIT `load/entry` 固定为 `0x40200000`（到 `0x44000000` 共 62MiB），并加入构建门禁。
+- **可启动**：启动约 8 秒循环重启问题已修复，FIT `load/entry` 固定 `0x40200000` 并加入构建门禁。
 - **硬件适配**：WAN/LAN 物理端口映射、ath11k WiFi（2.4G/5G AP）已在实机验证。
-- **定位**：主线内核实机测试版，实验性质，功能修复优先于稳定性承诺。
+- **定位**：主线内核实机测试版，实验性质；详细修复与改动记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 关键信息
 
@@ -26,40 +27,11 @@
 | rootfs 分区 | p29，按 eMMC 实际容量自适应（256G 机型约 223.48GiB） |
 | 下载分区 | p28，固定 3GiB（p27 为 1GiB 过渡固件槽 B；p18 留给普通固件/IMWrt） |
 
-## 内核与系统改动
+## 内核与系统概览
 
-### 主线内核
-
-- 以 arm64 `defconfig` 为完整基线：
-  - `kernel.unsupported.config`：关闭其他非高通 arm64 SoC 平台，仅保留 `ARCH_QCOM`。
-  - `kernel.trim.config`：关闭无硬件或不需要的子系统（显示/DRM/FB、音频 SOUND/SND/ALSA、摄像头 MEDIA、蓝牙、CAN、NFC、IIO、STAGING、VFIO/KVM/VIRTIO、MTD/SPI/ATA/NVMe、HID、非高通网卡/无线厂商驱动等）。
-  - `kernel.config`：开启 BBR、IPv6 多路由表、netkit、IPSec/XFRM、WireGuard、PPP/PPPoE、L2TP/L2TPv3/PPPoL2TP、NFS、XFS/F2FS/CIFS、BTF/eBPF、USB/存储、QRTR、Netfilter/NAT 等。
-- 其余驱动默认内建（`=y`）；**WiFi 栈保持模块（`=m`）**：`cfg80211`、`mac80211`、`ath`、`ath11k`、`ath11k_ahb`、`ath11k_pci`、`wcn36xx`、`qcom_q6v5_wcss_sec`，以及与 `pci` 相关的 `pci-pwrctrl-pwrseq`（完整清单以 `Config/kernel-module-baseline.txt` 为准），确保 rootfs 挂载后再加载固件/regulatory.db。
-- 禁用无硬件或不需要的内核项：`CONFIG_IPMI_HANDLER`、`CONFIG_QCOM_QSEECOM` / `CONFIG_QCOM_QSEECOM_UEFISECAPP`（无 UEFI secure app，避免 `qseecom: scm call failed with error -5`）。
-- 禁用 NSS 保留内存节点 `&nss_region`，避免与 `0x40200000` 解压区重叠。
-
-### 板级适配与 WiFi
-
-- 固化 134 个 OpenWrt qualcommax 补丁 + 24 个 generic pending-6.18 补丁（bridge/DSA、phylink/PCS、WCSS secure PIL、ath11k 840–844 等）+ 7 个 backport 补丁。
-- 叠加 `files/kernel/` 驱动（QCA EDMA、PPE、PCS uniphy 等）与 `files/dts/ipq6000-re-ss-01.dts`。
-- DTS 修正物理端口标签：`port@2=lan3`、`port@4=lan1`，使物理 LAN1=`lan1`、LAN2=`lan2`、LAN3=`lan3`、WAN=`wan`。
-- WiFi 固件固定为 `WLAN.HK.2.5.0.1-03982`，配合 ath11k 的 FW memory mode / coldboot / M3 dump / WMM 兼容补丁，构建时校验固件哈希；详细记录见 [`docs/wifi-fix-2.5.0.1.md`](docs/wifi-fix-2.5.0.1.md)。
-
-### 保留的服务
-
-- **L2TP**：内核启用 `L2TP`、`L2TP_V3`、`L2TP_IP`、`L2TP_ETH`、`PPPoL2TP`；用户态保留 iNextOS 原有的 `accel-ppp`（含 L2TP 模块）与相关配置，不屏蔽服务。
-- NFS、strongSwan、ModemManager、USB serial、`roceos-vision`（CPU ONNX）保持启用。
-
-### rootfs 构建期修复
-
-构建时由 `scripts/fix-mainline-rootfs.sh` 自动处理，无需手工改 rootfs：
-
-- 屏蔽无硬件/不兼容单元：`roceos-ai`（依赖 RK3588 NPU/RKLLM）、`serial-getty@ttyFIQ0`、`console-setup`、`alsa-restore`/`alsa-state`/`alsa-utils`。
-- 删除 ALSA udev 规则，写入带 `|| true` 容错的 wlan power_save 规则。
-- `minidlna` 固定 `network_interface=br-lan1`。
-- 为 `/usr/local/bin/ffmpeg` 安装包装脚本（`/usr/bin/ffmpeg` 指向它）：拦截显式 `rkmpp` 请求，并在能力列表中过滤 `rkmpp`，让 RoceOS 走软件 FFmpeg，消除无 Rockchip MPP 硬件的报错。
-
-旧 rootfs 如需临时套用同样修复，可手动运行 `scripts/fix-mainline-noise.sh`（不会自动重启）。
+- 主线 Linux 6.18.70 完整基线裁剪 + OpenWrt qualcommax 板级补丁与亚瑟 DTS，WiFi 栈保持模块化加载。
+- 保留 NFS、L2TP、strongSwan、ModemManager、USB serial、`roceos-vision` 等 iNextOS 服务，构建期自动完成无硬件服务与兼容修复。
+- 详细配置、板级适配、rootfs 构建期修复与踩坑记录见 [CHANGELOG.md](CHANGELOG.md)；WiFi 专项记录见 [docs/wifi-fix-2.5.0.1.md](docs/wifi-fix-2.5.0.1.md)，问题汇总见 [docs/inextos-issues-and-fixes.md](docs/inextos-issues-and-fixes.md)。
 
 ## 构建与阻断校验
 
@@ -110,6 +82,7 @@ scripts/extract-rootfs.py              提取 rootfs
 scripts/cleanup-github.sh              发布后清理旧 Release / Tag / 工作流记录
 repartition/LAYOUT.txt                 GPT 分区布局说明
 docs/wifi-fix-2.5.0.1.md               WiFi 故障修复记录
+CHANGELOG.md                           修改、故障修复与维护记录
 docs/inextos-issues-and-fixes.md       主线测试版问题与修复汇总
 ```
 
