@@ -2,6 +2,9 @@ name: build-inextos-mainline
 
 on:
   workflow_dispatch:
+  schedule:
+    # 每月 1 日 00:00 UTC = 北京时间每月 1 日 08:00
+    - cron: '0 0 1 * *'
   push:
     branches: [main]
 

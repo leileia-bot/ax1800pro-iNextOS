@@ -2,6 +2,10 @@
 
 本文件集中记录 `ax1800pro-iNextOS` 的启动排障、内核配置、板级适配与 rootfs 构建修复；当前使用与构建说明见 [README.md](README.md)，WiFi 专项见 [docs/wifi-fix-2.5.0.1.md](docs/wifi-fix-2.5.0.1.md)，问题汇总见 [docs/inextos-issues-and-fixes.md](docs/inextos-issues-and-fixes.md)。
 
+## 构建调度
+
+- GitHub Actions 增加每月 1 日北京时间 08:00（cron `0 0 1 * *`）定时构建；push `main` 与手动触发保留。
+
 ## 启动排障记录
 
 - **循环重启问题已修复**：全量内核配置下未压缩 `Image` 约 58MB，旧 FIT 加载地址 `0x41000000` 距 U-Boot 槽缓冲 `0x44000000` 仅 48MiB，解压尾部会覆盖槽缓冲。现 FIT `load/entry` 固定为 `0x40200000`（到 `0x44000000` 共 62MiB），并加入构建门禁。

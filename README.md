@@ -35,7 +35,7 @@
 
 ## 构建与阻断校验
 
-GitHub Actions 工作流：`.github/workflows/build-mainline.yml`，push `main` 或手动触发；每次构建都会：
+GitHub Actions 工作流：`.github/workflows/build-mainline.yml`，支持 push `main`、手动触发，以及每月 1 日北京时间 08:00 的定时构建（cron `0 0 1 * *`）；每次构建都会：
 
 1. 下载主线内核源码、应用补丁并合并配置，核对关键配置项与补丁生效情况。
 2. 编译 `Image`、`ipq6000-re-ss-01.dtb` 与模块，并用 `scripts/verify-mainline-artifacts.py` 做三表强校验：
