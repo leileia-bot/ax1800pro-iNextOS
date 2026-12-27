@@ -1,0 +1,4 @@
+# iNextOS zram swap 配置
+ALGO=zstd
+PERCENT=50
+PRIORITY=100

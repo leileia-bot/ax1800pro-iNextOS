@@ -1,0 +1,59 @@
+#!/bin/bash
+# iNextOS zram swap：按 /etc/default/zramswap 配置创建压缩内存 swap（默认 zstd + 50% 内存）
+set -u
+LOG=/var/log/inextos-zramswap.log
+mkdir -p /var/log
+exec >>"$LOG" 2>&1
+echo "[$(date '+%F %T')] ===== inextos-zramswap start ====="
+
+ALGO=zstd
+PERCENT=50
+PRIORITY=100
+[ -f /etc/default/zramswap ] && . /etc/default/zramswap
+
+case "$PERCENT" in ''|*[!0-9]*) PERCENT=50 ;; esac
+[ "$PERCENT" -ge 5 ] && [ "$PERCENT" -le 100 ] || PERCENT=50
+case "$PRIORITY" in ''|*[!0-9]*) PRIORITY=100 ;; esac
+[ -n "${ALGO:-}" ] || ALGO=zstd
+
+# 已存在已启用的 zram swap 时不重复创建
+if grep -q '^/dev/zram0 ' /proc/swaps 2>/dev/null; then
+  echo "zram0 already active in /proc/swaps, skip"
+  exit 0
+fi
+
+if [ ! -b /dev/zram0 ]; then
+  modprobe zram num_devices=1 2>/dev/null || true
+  sleep 1
+fi
+if [ ! -b /dev/zram0 ] || [ ! -w /sys/block/zram0/disksize ]; then
+  echo "zram0 unavailable (kernel CONFIG_ZRAM not active), skip"
+  exit 0
+fi
+
+# 重置可能残留的状态（未关联 swap 的旧设备）
+if [ "$(cat /sys/block/zram0/disksize 2>/dev/null || echo 0)" != "0" ]; then
+  swapoff /dev/zram0 2>/dev/null || true
+  echo 1 > /sys/block/zram0/reset 2>/dev/null || true
+fi
+
+# 校验并设置压缩算法
+if [ -w /sys/block/zram0/comp_algorithm ]; then
+  if grep -qw "$ALGO" /sys/block/zram0/comp_algorithm 2>/dev/null; then
+    echo "$ALGO" > /sys/block/zram0/comp_algorithm || true
+  else
+    echo "compressor $ALGO not available, using default: $(cat /sys/block/zram0/comp_algorithm 2>/dev/null)"
+  fi
+fi
+
+MEM_KB=$(awk '/^MemTotal:/ { print $2; exit }' /proc/meminfo)
+[ -n "${MEM_KB:-}" ] && [ "$MEM_KB" -gt 0 ] || { echo "cannot read MemTotal, skip"; exit 0; }
+SIZE_KB=$(( MEM_KB * PERCENT / 100 ))
+SIZE_KB=$(( SIZE_KB / 4 * 4 ))
+[ "$SIZE_KB" -ge 4096 ] || { echo "computed zram size too small: ${SIZE_KB} KiB, skip"; exit 0; }
+
+echo "MemTotal=${MEM_KB} KiB, PERCENT=${PERCENT}%, size=${SIZE_KB} KiB, algo=${ALGO}, priority=${PRIORITY}"
+echo $((SIZE_KB * 1024)) > /sys/block/zram0/disksize || { echo "failed to set disksize"; exit 1; }
+mkswap /dev/zram0 || { echo "mkswap failed"; exit 1; }
+swapon -p "$PRIORITY" /dev/zram0 || { echo "swapon failed"; exit 1; }
+echo "[$(date '+%F %T')] ===== inextos-zramswap done ====="

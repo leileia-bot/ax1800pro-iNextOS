@@ -334,7 +334,7 @@ jobs:
           # overlay（不保留 runner 的 1001 UID，避免 /etc/systemd/system 等目录变成非 root 属主）
           sudo cp -a --no-preserve=ownership files/rootfs/. "$MNT/"
           sudo chown root:root "$MNT/etc" "$MNT/etc/systemd" "$MNT/etc/systemd/system" "$MNT/etc/ssh" "$MNT/etc/modules-load.d" 2>/dev/null || true
-          sudo chown -R root:root "$MNT/etc/ssh" "$MNT/etc/systemd/system" "$MNT/etc/modules-load.d" "$MNT/etc/udev" "$MNT/etc/network" "$MNT/usr/local/sbin" 2>/dev/null || true
+          sudo chown -R root:root "$MNT/etc/ssh" "$MNT/etc/systemd/system" "$MNT/etc/modules-load.d" "$MNT/etc/udev" "$MNT/etc/network" "$MNT/etc/default" "$MNT/usr/local/sbin" 2>/dev/null || true
           sudo chown root:root "$MNT/etc/fstab" "$MNT/etc/resolv.conf" 2>/dev/null || true
           # 主线硬件裁剪对应的用户态修复：禁用无硬件/不兼容单元、修复 udev/minidlna/rkmpp 探测
           sudo bash scripts/fix-mainline-rootfs.sh "$MNT"
@@ -505,6 +505,9 @@ jobs:
             sudo test "$(stat -c %U:%G "$MNT/$rel")" = "root:root" || { echo "ERROR: overlay file not root-owned: $rel"; exit 1; }
           done < <(cd files/rootfs && find . -type f -printf '%P\n')
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/inextos-ax1800-growroot.service" || { echo "ERROR: growroot service not enabled"; exit 1; }
+          test -x "$MNT/usr/local/sbin/inextos-zramswap" || { echo "ERROR: missing zramswap script"; exit 1; }
+          test -L "$MNT/etc/systemd/system/multi-user.target.wants/inextos-zramswap.service" || { echo "ERROR: zramswap service not enabled"; exit 1; }
+          grep -q '^ALGO=zstd$' "$MNT/etc/default/zramswap" && grep -q '^PERCENT=50$' "$MNT/etc/default/zramswap" || { echo "ERROR: zram config wrong"; exit 1; }
           test -x "$MNT/usr/local/sbin/inextos-ax1800-download" || { echo "ERROR: missing download partition script"; exit 1; }
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/inextos-ax1800-download.service" || { echo "ERROR: download partition service not enabled"; exit 1; }
           grep -q 'mmcblk0p28' "$MNT/usr/local/sbin/inextos-ax1800-download" || { echo "ERROR: download script not using p28"; exit 1; }

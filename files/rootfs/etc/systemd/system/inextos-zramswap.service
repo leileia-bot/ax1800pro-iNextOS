@@ -1,0 +1,13 @@
+[Unit]
+Description=iNextOS zram swap (50% RAM, zstd)
+After=local-fs.target
+Before=inextos-ax1800-network.service
+ConditionPathExists=/dev/mmcblk0p29
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/inextos-zramswap
+
+[Install]
+WantedBy=multi-user.target

@@ -1380,6 +1380,8 @@ xz_dec
 zaurus
 zlib_deflate
 zlib_inflate
+zram
+zsmalloc
 zstd
 zstd_common
 zstd_compress

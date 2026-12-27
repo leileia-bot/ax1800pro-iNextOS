@@ -18,6 +18,7 @@
 - 其余驱动默认内建（`=y`）；**WiFi 栈保持模块（`=m`）**：`cfg80211`、`mac80211`、`ath`、`ath11k`、`ath11k_ahb`、`ath11k_pci`、`wcn36xx`、`qcom_q6v5_wcss_sec`，以及与 `pci` 相关的 `pci-pwrctrl-pwrseq`（完整清单以 `Config/kernel-module-baseline.txt` 为准），确保 rootfs 挂载后再加载固件/regulatory.db。
 - 禁用无硬件或不需要的内核项：`CONFIG_IPMI_HANDLER`、`CONFIG_QCOM_QSEECOM` / `CONFIG_QCOM_QSEECOM_UEFISECAPP`（无 UEFI secure app，避免 `qseecom: scm call failed with error -5`）。
 - 禁用 NSS 保留内存节点 `&nss_region`，避免与 `0x40200000` 解压区重叠。
+- 启用 zram 压缩内存 swap：`CONFIG_ZSMALLOC`/`CONFIG_ZRAM`（zstd backend，默认 50% 内存，优先级 100），新增 `/etc/default/zramswap` 与 `inextos-zramswap.service`；保留 p29 上 p26 的 eMMC swap 作兜底。
 
 ### 板级适配与 WiFi
 
