@@ -108,6 +108,8 @@ jobs:
           MODROOT="stage/modules_install/lib/modules/${KERNEL_VERSION}"
           test -d "$MODROOT"
           cp -a "$MODROOT/." stage/modules/
+          # 不携带构建机源码路径的 build/source 悬空链接；rootfs 中改为指向内置 headers。
+          rm -f stage/modules/build stage/modules/source
           cp "$IMAGE" stage/Image
           cp "$DTB" stage/ipq6000-re-ss-01.dtb
           cp linux/.config stage/kernel-config.txt
@@ -150,6 +152,8 @@ jobs:
           done
           echo "=== modules-load ==="
           cat stage/modules-load.txt || true
+          # 打包 linux-headers-${KERNEL_VERSION}，供 iNextOS 运行时编译 FULLCONENAT 等外部内核模块。
+          bash scripts/stage-linux-headers.sh "$PWD/linux" "${KERNEL_VERSION}" "/tmp/linux-headers-${KERNEL_VERSION}.deb"
 
       - name: Verify kernel artifacts against baseline
         run: |
@@ -306,6 +310,20 @@ jobs:
 
           # 拷贝新内核模块、固件与 modules-load
           sudo cp -a --remove-destination stage/modules/. "$MNT/lib/modules/${KERNEL_VERSION}/"
+          sudo rm -f "$MNT/lib/modules/${KERNEL_VERSION}/build" "$MNT/lib/modules/${KERNEL_VERSION}/source"
+          # 安装匹配的内核 headers 包并注册 dpkg 状态；iNextOS 的 FULLCONENAT 编译依赖它。
+          sudo mkdir -p "$MNT/var/lib/dpkg"
+          sudo dpkg --force-architecture --force-script-chrootless \
+            --root="$MNT" --admindir="$MNT/var/lib/dpkg" \
+            -i "/tmp/linux-headers-${KERNEL_VERSION}.deb"
+          dpkg-query --admindir="$MNT/var/lib/dpkg" -W \
+            -f='${Status}\n' "linux-headers-${KERNEL_VERSION}" | grep -q 'install ok installed'
+          sudo ln -sfn "/usr/src/linux-headers-${KERNEL_VERSION}" "$MNT/lib/modules/${KERNEL_VERSION}/build"
+          sudo ln -sfn "/usr/src/linux-headers-${KERNEL_VERSION}" "$MNT/lib/modules/${KERNEL_VERSION}/source"
+          test -f "$MNT/usr/src/linux-headers-${KERNEL_VERSION}/Makefile"
+          test -f "$MNT/usr/src/linux-headers-${KERNEL_VERSION}/include/linux/netfilter.h"
+          test -f "$MNT/usr/src/linux-headers-${KERNEL_VERSION}/include/generated/autoconf.h"
+          test -x "$MNT/usr/src/linux-headers-${KERNEL_VERSION}/scripts/mod/modpost"
           # 原始 rootfs 的 regulatory.db / regulatory.db.p7s 是指向 /etc/alternatives 的绝对符号链接，
           # 在宿主挂载点下会变成悬空链接；先删除旧链接，OpenWrt 没提供的 p7s 用原始 debian 文件补齐。
           sudo find "$MNT/lib/firmware" -maxdepth 1 -type l \( -name 'regulatory.db' -o -name 'regulatory.db.p7s' \) -delete
@@ -643,6 +661,7 @@ jobs:
           cp inextos-kernel.itb release/
           # 单独打一个内核模块包，便于已刷旧 rootfs 的设备只更新 WiFi/ remoteproc 模块而不重刷 800MB+ rootfs
           tar -C rootdir -czf "release/inextos-modules-${KERNEL_VERSION}.tar.gz" "lib/modules/${KERNEL_VERSION}"
+          cp "/tmp/linux-headers-${KERNEL_VERSION}.deb" "release/inextos-linux-headers-${KERNEL_VERSION}.deb"
           cp scripts/install-to-emmc.sh release/
           cp kernel-version.txt release/mainline-kernel-version.txt
           {
