@@ -2,9 +2,11 @@
 """首次启动时给 iNextOS 预置默认 WiFi 热点配置（仅当配置表为空时写入）。
 
 iNextOS 启动时会调用 RestoreWiFiOnStartup 恢复已启用的热点；新刷的固件
-数据库里没有 WiFi 配置，因此默认是关闭的。这里预置一条启用状态的 2.4GHz
-热点配置：SSID iNextOS-WiFi / 密码 12345678 / 并入 LAN1。
-用户之后在 Web 里保存或关闭 WiFi 配置后，表里已有记录，本脚本不会再覆盖。
+数据库里没有 WiFi 配置，因此默认是关闭的。这里预置一条启用状态的 5GHz
+热点配置：SSID iNextOS-WiFi / 密码 12345678 / CN / 信道 36 / 80MHz / 并入 LAN1。
+iNextOS 同一时间只起一个 AP；hostapd 包装脚本会在切到 2.4GHz 时统一落为
+CN / 信道 1 / 20MHz。用户之后在 Web 里保存或关闭 WiFi 配置后，表里已有记录，
+本脚本不会再覆盖。
 """
 import os
 import sqlite3
@@ -56,11 +58,11 @@ def main():
                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (
                         1, "wlan0", "iNextOS-WiFi", "12345678", "wpa2-psk",
-                        6, "2.4GHz", 0, "g", 0, 0, 1,
+                        36, "5GHz", 80, "a", 0, 0, 1,
                         "LAN1", "192.168.10.1/24", "CN", now, now,
                     ),
                 )
-                print("seeded default WiFi AP config (iNextOS-WiFi / 12345678)")
+                print("seeded default WiFi AP config (iNextOS-WiFi / 12345678 / 5GHz CN ch36 80MHz)")
             else:
                 print(f"WiFi AP config table already has {count} row(s), keep as is")
             conn.commit()

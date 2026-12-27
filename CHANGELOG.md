@@ -42,3 +42,4 @@
 - 为 `/usr/local/bin/ffmpeg` 安装包装脚本（`/usr/bin/ffmpeg` 指向它）：拦截显式 `rkmpp` 请求，并在能力列表中过滤 `rkmpp`，让 RoceOS 走软件 FFmpeg，消除无 Rockchip MPP 硬件的报错。
 
 旧 rootfs 如需临时套用同样修复，可手动运行 `scripts/fix-mainline-noise.sh`（不会自动重启）。
+- **统一 WiFi 默认值**：首次启动 seed 改为 5G CN 信道 36 / 80MHz（SSID `iNextOS-WiFi`，WPA2 密码 `12345678`）；hostapd 包装脚本将 2.4G 落参固定为 CN / 信道 1 / 20MHz、5G 固定为 CN / 信道 36 / 80MHz。

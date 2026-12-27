@@ -79,7 +79,7 @@
 | overlay 文件属主不是 root，SSH/系统服务异常 | 打包时文件属主继承错误；CI `chown` 还解引用符号链接报 `No such file or directory` | 构建时对所有 overlay 文件 root 属主断言；CI 对 `/usr/bin/ffmpeg` 使用 `chown -h` |
 | SSH 启动失败、host key 丢失 | `/etc/ssh` 属主为 1001，且未生成 host key | `inextos-ax1800-ssh-keygen` 修正属主/权限，缺失时执行 `ssh-keygen -A` |
 | 设备无 RTC，开机时间错误影响 HTTPS/日志 | 无 RTC 且无 `systemd-timesyncd` | `inextos-ax1800-timesync` 从 HTTP 响应头 `Date` 校时，设置 `Asia/Shanghai` |
-| 首次刷入后没有默认 WiFi 热点 | iNextOS 数据库首次为空，不自动启用 AP | `inextos-ax1800-wifi-seed` 仅在配置表为空时写入默认 2.4GHz AP（`iNextOS-WiFi` / `12345678`） |
+| 首次刷入后没有默认 WiFi 热点 | iNextOS 数据库首次为空，不自动启用 AP | `inextos-ax1800-wifi-seed` 仅在配置表为空时写入默认 5GHz AP（`iNextOS-WiFi` / `12345678` / CN / 信道 36 / 80MHz）；切到 2.4GHz 时 hostapd 包装脚本固定为 CN / 信道 1 / 20MHz |
 | 旧 rootfs 需要临时套用修复 | 已刷入的旧镜像未包含构建期修复 | 运行 `scripts/fix-mainline-noise.sh`（不重启）；WiFi 固件问题运行 `scripts/hotfix-wifi-fw-2.5.sh` |
 
 ## 五、安装、分区与切槽问题
