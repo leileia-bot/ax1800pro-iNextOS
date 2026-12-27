@@ -28,6 +28,16 @@
 | rootfs 分区 | p29，按 eMMC 实际容量自适应（256G 机型约 223.48GiB） |
 | 下载分区 | p28，固定 3GiB（p27 为 1GiB 过渡固件槽 B；p18 留给普通固件/IMWrt） |
 
+## 从 iNextOS 返回过渡固件（槽 B）
+
+iNextOS 内置 `/usr/local/sbin/switch-bootslot-inextos.py`，SSH 登录 iNextOS 后执行一条命令即可切回槽 B 并重启：
+
+```sh
+python3 /usr/local/sbin/switch-bootslot-inextos.py 1 && sync && reboot
+```
+
+脚本会同步改写主/备 BOOTCONFIG 的 `0:HLOS`、`rootfs`、`0:WIFIFW`，看到 `bootslot=1 written, matched=3` 后会自动重启进入槽 B（p17+p27）过渡固件。把参数改为 `0` 则切回槽 A（iNextOS）。旧镜像若还没有该脚本，可从过渡固件仓库上传 `scripts/switch-bootslot-inextos.py`，或通过 U-Boot Web failsafe 切回槽 B。
+
 ## 内核与系统概览
 
 - 主线 Linux 6.18.x 最新 longterm 完整基线裁剪 + OpenWrt qualcommax 板级补丁与亚瑟 DTS，WiFi 栈保持模块化加载。
