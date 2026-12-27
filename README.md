@@ -19,7 +19,7 @@
 | 项目 | 说明 |
 |---|---|
 | 设备 | 京东云亚瑟 AX1800 Pro（IPQ6000 / IPQ6018，eMMC） |
-| 内核 | Linux 6.18.70（kernel.org longterm），arm64 defconfig 完整基线 + 裁剪/功能片段 |
+| 内核 | Linux 6.18.x 最新 longterm（构建时从 kernel.org 自动解析），arm64 defconfig 完整基线 + 裁剪/功能片段 |
 | 用户态 | iNextOS ARM64 原始 rootfs（Debian 13 trixie，含 DaeStudio 与 iNextOS 服务） |
 | 默认管理地址 | `http://192.168.1.1` |
 | SSH | `root` / `root`（首次登录后请立即修改） |
@@ -29,7 +29,7 @@
 
 ## 内核与系统概览
 
-- 主线 Linux 6.18.70 完整基线裁剪 + OpenWrt qualcommax 板级补丁与亚瑟 DTS，WiFi 栈保持模块化加载。
+- 主线 Linux 6.18.x 最新 longterm 完整基线裁剪 + OpenWrt qualcommax 板级补丁与亚瑟 DTS，WiFi 栈保持模块化加载。
 - 保留 NFS、L2TP、strongSwan、ModemManager、USB serial、`roceos-vision` 等 iNextOS 服务，构建期自动完成无硬件服务与兼容修复。
 - 详细配置、板级适配、rootfs 构建期修复与踩坑记录见 [CHANGELOG.md](CHANGELOG.md)；WiFi 专项记录见 [docs/wifi-fix-2.5.0.1.md](docs/wifi-fix-2.5.0.1.md)，问题汇总见 [docs/inextos-issues-and-fixes.md](docs/inextos-issues-and-fixes.md)。
 
@@ -54,10 +54,10 @@ GitHub Actions 工作流：`.github/workflows/build-mainline.yml`，push `main` 
 
 - `inextos-kernel.itb`：主线内核 FIT。
 - `inextos-rootfs-ax1800pro.ext4.xz`：完整 rootfs 压缩镜像。
-- `inextos-modules-6.18.70.tar.gz`：独立内核模块包（已刷旧 rootfs 时单独更新模块用）。
+- `inextos-modules-<内核版本>.tar.gz`：独立内核模块包（已刷旧 rootfs 时单独更新模块用）。
 - `install-to-emmc.sh`、`mainline-kernel-version.txt`、`build-versions.txt`、`sha256sums.txt`。
 
-只更新内核时，可只写 p16 的 `inextos-kernel.itb`，再解压对应模块包到 `/` 并执行 `depmod -a 6.18.70`。
+只更新内核时，可只写 p16 的 `inextos-kernel.itb`，再解压对应模块包到 `/` 并执行 `depmod -a <内核版本>`。
 
 ## 仓库结构
 

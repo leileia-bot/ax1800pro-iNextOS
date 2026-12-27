@@ -13,7 +13,7 @@ permissions:
   contents: write
 
 env:
-  KERNEL_VERSION: '6.18.70'
+  KERNEL_SERIES: '6.18'
 
 jobs:
   build:
@@ -46,10 +46,16 @@ jobs:
           python3 scripts/resolve-inext-source.py
           grep -E '^INEXT_(VERSION|FILENAME|FILE_SIZE|CACHE_KEY)=' "$GITHUB_ENV" | tail -4
 
+      - name: Resolve latest Linux 6.18 longterm kernel
+        run: |
+          set -euo pipefail
+          python3 scripts/resolve-kernel-version.py >> "$GITHUB_ENV"
+          grep -E '^KERNEL_(VERSION|URL|SHA256)=' "$GITHUB_ENV" | tail -3
+
       - name: Download mainline Linux
         run: |
           set -euo pipefail
-          URL="https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-${KERNEL_VERSION}.tar.xz"
+          URL="${KERNEL_URL}"
           echo "download $URL"
           ok=0
           for i in 1 2 3 4 5; do
@@ -58,6 +64,7 @@ jobs:
             sleep 10
           done
           [ "$ok" = 1 ] || { echo "ERROR: 主线内核下载失败"; exit 1; }
+          echo "${KERNEL_SHA256}  /tmp/linux.tar.xz" | sha256sum -c -
           ls -lh /tmp/linux.tar.xz
           mkdir -p linux
           tar -xJf /tmp/linux.tar.xz --strip-components=1 -C linux
@@ -635,7 +642,7 @@ jobs:
           {
             echo "kernel_flavor=mainline"
             echo "kernel_version=${KERNEL_VERSION}"
-            echo "kernel_source=https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-${KERNEL_VERSION}.tar.xz"
+            echo "kernel_source=${KERNEL_URL}"
             echo "board_patchset=openwrt-qualcommax-134+generic-24+backport-7"
             echo "inextos_version=${INEXT_VERSION}"
             echo "inextos_file=${INEXT_FILENAME}"
