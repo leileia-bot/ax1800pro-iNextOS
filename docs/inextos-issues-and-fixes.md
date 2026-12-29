@@ -76,6 +76,8 @@
 | ALSA udev 规则刷 `GOTO` 错误 | 无声音硬件仍加载 ALSA 规则 | 删除 `90-alsa-restore.rules` |
 | AP 模式 `wlan*` 设置 power_save 失败 | 驱动拒绝 `power_save` ioctl | udev 规则追加 `2>/dev/null || true` 容错 |
 | MiniDLNA 启动失败或绑定到不存在的 `docker0` | 默认配置在 docker 网桥尚未创建时绑定 | 固定 `network_interface=br-lan1` |
+| MiniDLNA 启动失败：无法创建 `/var/cache/minidlna`，SQLite 数据库打不开 | 基础 rootfs 缺少 `/var/cache/minidlna`，服务以 `minidlna` 用户运行无法在 `/var/cache` 下创建 | 镜像内置 systemd drop-in `CacheDirectory=minidlna`，启动时自动创建 `/var/cache/minidlna` 并设为 `minidlna:minidlna` |
+| `redis-server` 启动失败：日志文件无法打开，反复重启后 failed | 基础 rootfs 缺少 `/var/log/redis`，Redis 配置固定写 `/var/log/redis/redis-server.log` | 镜像内置 systemd drop-in `LogsDirectory=redis`，启动时自动创建 `/var/log/redis` 并设为 `redis:redis`；保留 ARM64 COW 兼容参数 |
 | RoceOS 探测 Rockchip rkmpp 报 MPP 错误、硬解不可用 | IPQ6018 没有 Rockchip VPU | `/usr/local/bin/ffmpeg` 包装脚本隐藏 rkmpp 探测、显式 rkmpp 请求返回失败，让 RoceOS 走软件 FFmpeg；`/usr/bin/ffmpeg` 指向包装器 |
 | overlay 文件属主不是 root，SSH/系统服务异常 | 打包时文件属主继承错误；CI `chown` 还解引用符号链接报 `No such file or directory` | 构建时对所有 overlay 文件 root 属主断言；CI 对 `/usr/bin/ffmpeg` 使用 `chown -h` |
 | SSH 启动失败、host key 丢失 | `/etc/ssh` 属主为 1001，且未生成 host key | `inextos-ax1800-ssh-keygen` 修正属主/权限，缺失时执行 `ssh-keygen -A` |

@@ -47,7 +47,8 @@
 
 - 屏蔽无硬件/不兼容单元：`roceos-ai`（依赖 RK3588 NPU/RKLLM）、`serial-getty@ttyFIQ0`、`console-setup`、`alsa-restore`/`alsa-state`/`alsa-utils`。
 - 删除 ALSA udev 规则，写入带 `|| true` 容错的 wlan power_save 规则。
-- `minidlna` 固定 `network_interface=br-lan1`。
+- `minidlna` 固定 `network_interface=br-lan1`；增加 `CacheDirectory=minidlna` drop-in，启动时自动创建 `/var/cache/minidlna`，避免 sqlite 数据库打不开。
+- `redis-server` 增加 `LogsDirectory=redis` drop-in，启动时自动创建 `/var/log/redis`，避免日志文件无法打开导致服务反复重启失败。
 - 为 `/usr/local/bin/ffmpeg` 安装包装脚本（`/usr/bin/ffmpeg` 指向它）：拦截显式 `rkmpp` 请求，并在能力列表中过滤 `rkmpp`，让 RoceOS 走软件 FFmpeg，消除无 Rockchip MPP 硬件的报错。
 
 旧 rootfs 如需临时套用同样修复，可手动运行 `scripts/fix-mainline-noise.sh`（不会自动重启）。
