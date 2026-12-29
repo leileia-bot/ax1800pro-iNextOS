@@ -22,6 +22,7 @@
 | 内核 | Linux 6.18.x 最新 longterm（构建时从 kernel.org 自动解析），arm64 defconfig 完整基线 + 裁剪/功能片段 |
 | 用户态 | iNextOS ARM64 原始 rootfs（Debian 13 trixie，含 DaeStudio 与 iNextOS 服务） |
 | 默认管理地址 | `http://192.168.1.1` |
+| DaeStudio | 固件自带，面板地址 `http://192.168.1.1:2023`；不用可手动卸载 |
 | SSH | `root` / `root`（首次登录后请立即修改） |
 | 默认 WiFi（新构建） | 首次启动且无线配置为空时写入 5GHz AP：SSID `iNextOS-WiFi`、WPA2 密码 `12345678`、CN 信道 36 / 80MHz；Web 切到 2.4GHz 时固定 CN 信道 1 / 20MHz；同一时间仅启用一个 AP（旧 Release 可能仍为旧默认值） |
 | 内核槽 | p16，64MiB；当前 FIT 约 20MB |
