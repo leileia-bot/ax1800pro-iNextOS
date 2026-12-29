@@ -2,6 +2,11 @@
 
 本文件集中记录 `ax1800pro-iNextOS` 的启动排障、内核配置、板级适配与 rootfs 构建修复；当前使用与构建说明见 [README.md](README.md)，WiFi 专项见 [docs/wifi-fix-2.5.0.1.md](docs/wifi-fix-2.5.0.1.md)，问题汇总见 [docs/inextos-issues-and-fixes.md](docs/inextos-issues-and-fixes.md)。
 
+## 使用注意事项
+
+- 首次初始化时系统 DHCP 尚未运行，WiFi 无法连接或获取不到地址；请用有线 LAN 口连接，将访问电脑 IPv4 固定为 `192.168.1.X`（如 `192.168.1.100/24`），默认管理地址为 `http://192.168.1.1`。
+- 初始化向导中的网口角色按物理口对应：LAN 口设为 LAN，WAN 口设为 WAN。
+
 ## 构建调度
 
 - GitHub Actions 增加每月 1 日北京时间 08:00（cron `0 0 1 * *`）定时构建；push `main` 与手动触发保留。
