@@ -1,0 +1,27 @@
+#!/bin/sh
+# Fast path for roceos scheduled-task timezone polling (every 75s):
+# avoid activating systemd-timedated / dbus every time.
+# Emit a heartbeat log at most once per 10 minutes to prove polling is alive.
+if [ "$#" -eq 3 ] && [ "$1" = "show" ] && [ "$2" = "--property=Timezone" ] && [ "$3" = "--value" ]; then
+    tz=$(readlink -f /etc/localtime 2>/dev/null)
+    case "$tz" in
+        */zoneinfo/*) tz="${tz#*/zoneinfo/}" ;;
+        *)
+            if [ -r /etc/timezone ]; then tz=$(head -n 1 /etc/timezone); else tz=""; fi
+            ;;
+    esac
+    if [ -n "$tz" ]; then
+        printf '%s\n' "$tz"
+        stamp=/run/roceos-tz-poll.stamp
+        now=$(date +%s)
+        last=0
+        [ -r "$stamp" ] && read -r last < "$stamp" 2>/dev/null
+        case "$last" in ''|*[!0-9]*) last=0 ;; esac
+        if [ $((now - last)) -ge 600 ]; then
+            printf '%s\n' "$now" > "$stamp" 2>/dev/null || true
+            /usr/bin/logger -t roceos-tz-poll -p daemon.info "timezone poll alive: $tz" 2>/dev/null || true
+        fi
+        exit 0
+    fi
+fi
+exec /usr/bin/timedatectl "$@"
