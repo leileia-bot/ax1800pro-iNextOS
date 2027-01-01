@@ -61,6 +61,26 @@ EOF
 chmod 755 "$MNT/usr/local/bin/ffmpeg"
 ln -sfn /usr/local/bin/ffmpeg "$MNT/usr/bin/ffmpeg"
 
+# 6) iNextOS API returns tx_rate/rx_rate in 100 kbps units, but its RouterApp
+#    frontend appends " Mbps" directly (displaying 10x the real link rate).
+#    Patch the bundled assets; tolerate future upstream versions changing hashes.
+python3 - "$MNT" <<'PY'
+import glob, os, re, sys
+
+root = sys.argv[1]
+pat = re.compile(rb'([A-Za-z_$][\w$]*)\.(tx_rate|rx_rate)," Mbps"')
+for path in glob.glob(os.path.join(root, "opt/roceos/www/assets/RouterApp-*.js")):
+    with open(path, "rb") as f:
+        data = f.read()
+    fixed, count = pat.subn(
+        rb'(Number(\1.\2)/10).toFixed(1)," Mbps"', data
+    )
+    if count:
+        with open(path, "wb") as f:
+            f.write(fixed)
+        print(f"  patched WiFi rate display: {os.path.basename(path)} ({count} replacements)")
+PY
+
 echo "mainline rootfs fixes applied:"
 echo "  masked: roceos-ai, serial-getty@ttyFIQ0, console-setup, alsa-*"
 echo "  minidlna network_interface=br-lan1"

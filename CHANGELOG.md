@@ -52,6 +52,7 @@
 - `redis-server` 增加 `LogsDirectory=redis` drop-in，启动时自动创建 `/var/log/redis`，避免日志文件无法打开导致服务反复重启失败。
 - 为 `/usr/local/bin/ffmpeg` 安装包装脚本（`/usr/bin/ffmpeg` 指向它）：拦截显式 `rkmpp` 请求，并在能力列表中过滤 `rkmpp`，让 RoceOS 走软件 FFmpeg，消除无 Rockchip MPP 硬件的报错。
 - 为 `/usr/local/sbin/timedatectl` 安装包装脚本：拦截 RoceOS 每 75 秒执行一次的 `timedatectl show --property=Timezone --value`，直接读取 `/etc/localtime` 返回，避免反复激活 `systemd-timedated` 刷日志；每 10 分钟输出一条 `roceos-tz-poll` 心跳，其他 `timedatectl` 调用原样透传。
+- **WiFi 客户端速率显示修复**：构建时修正 iNextOS 前端 `RouterApp-*.js`，将 API 返回的 `tx_rate`/`rx_rate`（100 kbps 单位）除以 10 后再显示为 Mbps，消除速率显示放大 10 倍的问题。
 
 旧 rootfs 如需临时套用同样修复，可手动运行 `scripts/fix-mainline-noise.sh`（不会自动重启）。
 - **内核 headers 打包修复**：`scripts/stage-linux-headers.sh` 删除构建机带入的 x86_64 ELF 工具，改用 `aarch64-linux-gnu-gcc` 重新编译并校验 `fixdep`、`mk_elfconfig`、`modpost` 为 AArch64，确保设备端 DKMS 编译 FULLCONENAT 等外部模块时不再报 `Exec format error`。
