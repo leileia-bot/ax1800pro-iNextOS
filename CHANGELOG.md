@@ -54,4 +54,4 @@
 - 为 `/usr/local/sbin/timedatectl` 安装包装脚本：拦截 RoceOS 每 75 秒执行一次的 `timedatectl show --property=Timezone --value`，直接读取 `/etc/localtime` 返回，避免反复激活 `systemd-timedated` 刷日志；每 10 分钟输出一条 `roceos-tz-poll` 心跳，其他 `timedatectl` 调用原样透传。
 
 旧 rootfs 如需临时套用同样修复，可手动运行 `scripts/fix-mainline-noise.sh`（不会自动重启）。
-- **统一 WiFi 默认值**：首次启动 seed 改为 5G CN 信道 36 / 80MHz（SSID `iNextOS-WiFi`，WPA2 密码 `12345678`）；hostapd 包装脚本将 2.4G 落参固定为 CN / 信道 1 / 20MHz、5G 固定为 CN / 信道 36 / 80MHz。
+- **WiFi 默认值对齐 iNextOS 官方**：首次启动 seed 写入 5G CN 信道 157 / 自动频宽（SSID `iNextOS-WiFi`，WPA2 密码 `12345678`）；hostapd 包装脚本将 2.4G 落参固定为 CN / 信道 6 / 20MHz、5G 固定为 CN / 信道 157 / 80MHz。

@@ -1,6 +1,6 @@
 #!/bin/bash
 # iNextOS 固定使用 wlan0 作为唯一 AP 接口，Web 切换 2.4G/5G 时不会迁移 phy。
-# 在真正启动 hostapd 前，统一落参：5G CN 信道 36 / 80MHz，2.4G CN 信道 1 / 20MHz，
+# 在真正启动 hostapd 前，统一落参：5G CN 信道 157 / 80MHz，2.4G CN 信道 6 / 20MHz，
 # 按频段选择对应 phy，并在需要时重建 wlan0。
 # 另：Web 切换 2.4G -> 5G 时 roceos 在 wlan0 仍停留在 2.4G phy 的情况下生成
 # roceos-ap.conf，会把 80MHz 频宽能力裁剪回 20MHz（配置里完全不写 VHT/HE 频宽行），
@@ -31,9 +31,9 @@ is_5g = hw_mode == "a" or channel > 14
 managed = ("hw_mode=", "channel=", "country_code=", "ieee80211d=")
 out = [line for line in lines if not line.startswith(managed)]
 if is_5g:
-    out += ["hw_mode=a", "channel=36"]
+    out += ["hw_mode=a", "channel=157"]
 else:
-    out += ["hw_mode=g", "channel=1"]
+    out += ["hw_mode=g", "channel=6"]
 out += ["country_code=CN", "ieee80211d=1"]
 open(path, "w", encoding="utf-8").write("\n".join(out) + "\n")
 PY

@@ -24,7 +24,7 @@
 | 默认管理地址 | `http://192.168.1.1` |
 | DaeStudio | 固件自带，面板地址 `http://192.168.1.1:2023`；不用可手动卸载 |
 | SSH | `root` / `root`（首次登录后请立即修改） |
-| 默认 WiFi（新构建） | 首次启动且无线配置为空时写入 5GHz AP：SSID `iNextOS-WiFi`、WPA2 密码 `12345678`、CN 信道 36 / 80MHz；Web 切到 2.4GHz 时固定 CN 信道 1 / 20MHz；同一时间仅启用一个 AP（旧 Release 可能仍为旧默认值） |
+| 默认 WiFi（新构建） | 首次启动且无线配置为空时写入 5GHz AP：SSID `iNextOS-WiFi`、WPA2 密码 `12345678`、CN 信道 157 / 自动频宽（80MHz）；Web 切到 2.4GHz 时固定 CN 信道 6 / 20MHz；同一时间仅启用一个 AP |
 | 内核槽 | p16，64MiB；当前 FIT 约 20MB |
 | rootfs 分区 | p29，按 eMMC 实际容量自适应（256G 机型约 223.48GiB） |
 | 下载分区 | p28，固定 3GiB（p27 为 1GiB 过渡固件槽 B；p18 留给普通固件/IMWrt） |

@@ -559,9 +559,9 @@ jobs:
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/dae.service" || { echo "ERROR: dae service not enabled"; exit 1; }
           grep -q ':2023' "$MNT/etc/systemd/system/daed-next.service" || { echo "ERROR: daed-next port not 2023"; exit 1; }
           test -x "$MNT/usr/local/sbin/inextos-ax1800-wifi-seed" || { echo "ERROR: missing wifi seed script"; exit 1; }
-          grep -q '36, "5GHz", 80, "a"' "$MNT/usr/local/sbin/inextos-ax1800-wifi-seed" || { echo "ERROR: iNextOS WiFi seed 未设为 5G CN ch36 80MHz"; exit 1; }
+          grep -q '157, "5GHz", 0, "a"' "$MNT/usr/local/sbin/inextos-ax1800-wifi-seed" || { echo "ERROR: iNextOS WiFi seed 未设为官方 5G CN ch157 自动频宽"; exit 1; }
           grep -q '"12345678"' "$MNT/usr/local/sbin/inextos-ax1800-wifi-seed" || { echo "ERROR: iNextOS WiFi seed 密码未统一为 12345678"; exit 1; }
-          grep -q 'channel=36' "$MNT/usr/local/sbin/inextos-ax1800-hostapd" && grep -q 'channel=1' "$MNT/usr/local/sbin/inextos-ax1800-hostapd" && grep -q 'country_code=CN' "$MNT/usr/local/sbin/inextos-ax1800-hostapd" || { echo "ERROR: iNextOS WiFi hostapd wrapper 缺少 CN/36/1 固定落参"; exit 1; }
+          grep -q 'channel=157' "$MNT/usr/local/sbin/inextos-ax1800-hostapd" && grep -q 'channel=6' "$MNT/usr/local/sbin/inextos-ax1800-hostapd" && grep -q 'country_code=CN' "$MNT/usr/local/sbin/inextos-ax1800-hostapd" || { echo "ERROR: iNextOS WiFi hostapd wrapper 缺少 CN/157/6 固定落参"; exit 1; }
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/inextos-ax1800-wifi.service" || { echo "ERROR: wifi service not enabled"; exit 1; }
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/inextos-ax1800-wifi-seed.service" || { echo "ERROR: wifi seed service not enabled"; exit 1; }
           test -L "$MNT/etc/systemd/system/multi-user.target.wants/ssh.service" || { echo "ERROR: ssh service not enabled"; exit 1; }
