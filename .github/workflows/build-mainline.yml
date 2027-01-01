@@ -34,13 +34,17 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             bc bison build-essential bzip2 ca-certificates ccache cpio curl \
             device-tree-compiler dwarves e2fsprogs e2tools file flex gcc-aarch64-linux-gnu \
-            git jq kmod libelf-dev libncurses-dev libssl-dev openssl patch perl pkgconf \
+            git jq kmod libc6-dev-arm64-cross libelf-dev libncurses-dev libssl-dev \
+            linux-libc-dev-arm64-cross openssl patch perl pkgconf \
             python3 python3-dev python3-pyelftools rsync swig u-boot-tools unzip wget xz-utils \
             zip zlib1g-dev zstd
           sudo timedatectl set-timezone Asia/Shanghai
           echo "RELEASE_TAG=ax1800pro-iNextOS-$(TZ=Asia/Shanghai date +%Y%m%d-%H%M%S)" >> "$GITHUB_ENV"
           nproc
           aarch64-linux-gnu-gcc --version | head -1
+          printf '#include <sys/types.h>\nint main(void){return 0;}\n' | \
+            aarch64-linux-gnu-gcc -x c - -o /tmp/cross-abi-check
+          rm -f /tmp/cross-abi-check
 
       - name: Resolve latest iNextOS source
         id: resolve
